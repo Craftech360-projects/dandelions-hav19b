@@ -603,10 +603,9 @@ body {
    cached bitmap up through the branch's breath (and, on a drill-down, through
    the 0.5 -> 1 grow) smears every dot into a soft, lumpy blob instead of a round
    dot. Without the hint the SVG is re-rendered from vectors at whatever scale
-   the frame needs, and the dots stay perfectly circular at every size. */
-.branch {
-  /* intentionally empty of compositing hints -- see above */
-}
+   the frame needs, and the dots stay perfectly circular at every size.
+   (No `.branch` compositing hint on purpose -- will-change/translateZ would
+   cache the bitmap and smear the dots, per the note above.) */
 
 /* Green's box hangs 6% below the screen, so its anchor is the point where the
    stem crosses the visible bottom edge -- not the bottom of the box. */
@@ -631,14 +630,8 @@ body {
 .branch--purple {
   transform-origin: 5.8% 100%; /* where the purple stem meets the bottom */
   animation-name: sway-purple, breathe-purple;
-  /* Sway locked to green's period + phase (17s, -4s). The two sway curves are
-     already mirror-shaped (green leans left as purple leans right), so matching
-     the clock keeps them ALWAYS opposite instead of drifting into sync -- the
-     heads never sway together. (breathe stays on its own 23s so size still
-     desyncs.) The rise/lift is already anti-phase, so vertically green rises
-     while purple sinks. */
-  animation-duration: 17s, 23s;
-  animation-delay: -4s, -14s;
+  animation-duration: 20s, 23s;
+  animation-delay: -7s, -14s;
   animation-timing-function: ease-in-out, ease-in-out;
   animation-iteration-count: infinite;
 }

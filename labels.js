@@ -439,6 +439,10 @@
     // field (which the drill faded out) back in -- matching the Space bloom, which
     // now leaves the bubbles up throughout.
     document.querySelectorAll(BUBBLES).forEach((el) => el.classList.remove("is-faded"));
+    // Back in state 2 -> the sub-branch rings spin again (the clickable cue). The
+    // drill removed subs-live; restore it so the puff rings rotate as before.
+    const app = document.querySelector(".app");
+    if (app) app.classList.add("subs-live");
     document.dispatchEvent(new CustomEvent("dandelion:undrill"));
     armIdle();
   }
