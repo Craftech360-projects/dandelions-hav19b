@@ -128,9 +128,15 @@
     return out;
   };
 
-  const AMB_SIZES = [3.2, 2.2, 2.8, 1.9, 2.5, 2.0, 3.4, 1.8, 2.6, 2.1, 3.0, 2.4];
+  // Index 0 is deliberately green-sized -- purple's field was capped at 3.4 while
+  // green's runs to 4.4, which is why purple read as all-small. The field cycles
+  // this array, so with 26 bubbles that one entry lands three times -- three big
+  // bubbles in the purple frame, which had none.
+  // 4.25 is the ceiling here, not green's 4.4: two of them side by side at the
+  // 1.28 size scale span 5.44%w, inside this field's 5.5%w minimum spacing, so
+  // even the worst pairing cannot touch.
+  const AMB_SIZES = [4.25, 2.2, 2.8, 1.9, 2.5, 2.0, 3.4, 1.8, 2.6, 2.1, 3.0, 2.4];
   const HALO_SIZES = [2.6, 1.8, 3.0, 2.2, 1.6, 2.8, 2.0, 3.2, 2.4, 1.9];
-  const SKY_SIZES = [1.6, 1.3, 1.9, 1.5, 1.7, 1.4, 1.8, 1.5];
 
   // State-1 ambient field, in two bands (see bubbles.js): a denser main field
   // around + below the plant and into the middle, and a SPARSE top scatter.
@@ -156,73 +162,27 @@
     accept: acceptHalo,
   });
 
-  /* -- 2nd-state (bloom) field ------------------------------------------------
-   * The purple counterpart to the green phase-2 field, shown ONLY while bloomed.
-   * Carries `bubbles--phase2` (hidden until lit) and NOT `bubbles--purple`. */
-  const nearerGreen = (x, y) => d2(x, y, 37, 64) <= d2(x, y, 74, 52);
-  const clearOfSubs = (x, y) =>
-    !ell(x, y, 37, 64, 19, 12) && !ell(x, y, 74, 52, 18, 11);
-  const abovePurpleHead = (x, y) => x >= 58 && x <= 90 && y <= 44;
-  // State-2 PURPLE bubbles, hand-placed to the reference: the puff-motif bubbles
-  // that ring the ECO EYE bloom. `m: true` marks the BRIGHT MAGENTA ones (the hot
-  // pink puffs above and lower-right of the head in the reference); the rest are
-  // the violet puff. Sizes are % of scene width.
-  const LAYOUT2 = [
-    // bright-magenta puffs across the top
-    { x: 70.3, y: 33.9, s: 4.8, m: true },
-    { x: 76.7, y: 34.0, s: 6.6, m: true },
-    { x: 83.2, y: 34.8, s: 5.2, m: true },
-    { x: 64.1, y: 39.5, s: 3.8, m: true },
-    { x: 88.9, y: 38.1, s: 2.9, m: true },
-    // violet puffs around the head
-    { x: 91.4, y: 41.4, s: 4.8 },
-    { x: 94.7, y: 46.0, s: 2.9 },
-    { x: 60.7, y: 41.4, s: 2.4 },
-    // lower-right trail (mix of magenta + violet)
-    { x: 79.9, y: 62.5, s: 5.6, m: true },
-    { x: 85.4, y: 65.7, s: 4.3, m: true },
-    { x: 89.5, y: 61.5, s: 3.4 },
-    { x: 92.4, y: 72.8, s: 3.8, m: true },
-    { x: 82.8, y: 69.9, s: 2.9 },
-    { x: 88.0, y: 74.2, s: 2.4 },
-    // trail toward the centre (between the two plants)
-    { x: 72.2, y: 69.9, s: 4.3 },
-    { x: 67.4, y: 71.8, s: 3.4, m: true },
-    { x: 77.2, y: 72.8, s: 2.9 },
-    { x: 62.6, y: 73.7, s: 2.4 },
-    { x: 71.3, y: 75.6, s: 1.9 },
-  ];
-
-  /* -- 3rd-state (drill) field -------------------------------------------------
-   * A full 360deg halo of PURPLE bubbles hugging the CENTRED purple plant,
-   * revealed only while the purple dandelion is the drilled one.
-   *
-   * Same as green: an annulus outside a keep-out around the head + its hugging
-   * sub-branches, AND off the tail -- which runs as a diagonal from the head's
-   * base down to its foot at the lower-left, excluded as a strip along that line. */
-  const ko3Head = (x, y) => ell(x, y, 50, 52, 21, 14);          // head + hugging subs
-  const ko3Tail = (x, y) => segD2(x, y, 50, 56, 16, 100) < 36;  // within 6%w of the tail
-  const LAYOUT3 = [
-    // the halo hugging the centred purple plant
-    ...genField({
-      seed: 40000,
-      target: 52,
-      gap: 4.0,
-      ts: [0, 1, 0],
-      sizes: HALO_SIZES,
-      accept: (x, y) =>
-        ell(x, y, 50, 52, 28, 17) && !ko3Head(x, y) && !ko3Tail(x, y) && notText(x, y),
-    }),
-    // extra bubbles scattered across the TOP-RIGHT of the screen
-    ...genField({
-      seed: 9500,
-      target: 14,
-      gap: 3.8,
-      ts: [0, 1, 0],
-      sizes: HALO_SIZES,
-      accept: (x, y) => x >= 66 && x <= 97 && y >= 4 && y <= 27,
-    }),
-  ];
+  // --- Beside the tail -------------------------------------------------------
+  // Same band as green's (see bubbles.js): alongside the stem, both sides, from
+  // just outside ko1TailP's keep-out out to ~13%w, so they flank the tail rather
+  // than sit on it and the tail's collision pop sweeps through them.
+  const TAIL_SIZES = [3.0, 2.2, 2.6, 1.9, 4.4, 2.0, 2.4, 2.8]; // one big one beside the tail
+  const flankP = (x, y) => {
+    const d = segD2(x, y, 75, 51, 40, 100);
+    return d > 42 && d < 170;   // ~6.5 .. 13 %w from the tail line
+  };
+  const acceptTail = (x, y) =>
+    flankP(x, y) && !ko1Purple(x, y) && !ko1Green(x, y) && !ko1TailG(x, y) &&
+    notText(x, y);
+  const LAYOUT_TAIL = genField({
+    seed: 21000,
+    target: 8,
+    gap: 7.2,
+    maxtries: 400000,
+    ts: [0, 1, 0],
+    sizes: TAIL_SIZES,
+    accept: acceptTail,
+  });
 
   // -- Migration with a hard NO-OVERLAP + NO-PLANT guarantee -------------------
   // Each field gets a fixed POOL of mutually non-overlapping candidate spots that
@@ -281,7 +241,7 @@
   // Cycle bubbles in batches of roughly eight. Every bubble in a batch shares a
   // clock, while the batches are evenly distributed through the full cycle.
   const setBatchCycle = (slot, i, count) => {
-    const duration = 14;
+    const duration = 22;   // longer cycle so the slow ramps still leave a hold
     const batches = Math.max(1, Math.round(count / 8));
     const batch = Math.min(batches - 1, Math.floor(i * batches / count));
     slot.style.setProperty("--ddur", duration + "s");
@@ -298,6 +258,51 @@
     const bx = b.left + b.width / 2, by = b.top + b.height / 2;
     return Math.hypot(ax - bx, ay - by) < (Math.min(a.width, a.height) + Math.min(b.width, b.height)) * 0.42;
   };
+  // The TAIL needs a different test entirely. It is a long thin CURVE, so the
+  // round centre-distance check above is useless for it: a stem's bounding box
+  // covers most of the plant and its centre sits nowhere near the line itself.
+  // Instead the path is sampled into screen-space points and treated as a
+  // polyline, and a bubble collides when it comes within its own radius (plus
+  // half the stroke) of any SEGMENT of it. Segment distance rather than distance
+  // to the sample points, so a small bubble cannot slip through the gap between
+  // two samples.
+  //
+  // Sampled live on every check, because the tail morphs between poses -- the
+  // shape it holds at this instant is the only one worth testing. Sampling is
+  // done once per check and shared by every bubble, not repeated per bubble.
+  const TAIL_SAMPLES = 56;
+  const tailPolyline = (path) => {
+    const m = path.getScreenCTM();
+    if (!m) return null;
+    const len = path.getTotalLength();
+    if (!len) return null;
+    const scale = Math.hypot(m.a, m.b); // user units -> screen px
+    const half = ((parseFloat(getComputedStyle(path).strokeWidth) || 0) * scale) / 2;
+    const pts = [];
+    for (let i = 0; i <= TAIL_SAMPLES; i++) {
+      const p = path.getPointAtLength((len * i) / TAIL_SAMPLES);
+      const s = new DOMPoint(p.x, p.y).matrixTransform(m);
+      pts.push(s.x, s.y);
+    }
+    return { pts, half };
+  };
+  const touchesTail = (slot, tail) => {
+    const a = slot.getBoundingClientRect();
+    const cx = a.left + a.width / 2, cy = a.top + a.height / 2;
+    const reach = Math.min(a.width, a.height) / 2 + tail.half;
+    const r2 = reach * reach;
+    const p = tail.pts;
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const ax = p[i], ay = p[i + 1];
+      const vx = p[i + 2] - ax, vy = p[i + 3] - ay;
+      const vv = vx * vx + vy * vy;
+      let t = vv ? ((cx - ax) * vx + (cy - ay) * vy) / vv : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = cx - (ax + t * vx), dy = cy - (ay + t * vy);
+      if (dx * dx + dy * dy < r2) return true;
+    }
+    return false;
+  };
   const watchCollisions = (wrap) => {
     watchedWraps.add(wrap);
     if (collisionRaf) return;
@@ -305,25 +310,50 @@
       if (now - collisionTick > 160) {
         collisionTick = now;
         const targets = [...document.querySelectorAll(".branch:not(.is-faded) .branch__head, .branch:not(.is-faded) .sub")];
+        const tails = [...document.querySelectorAll(".branch:not(.is-faded) .branch__stem-path")]
+          .map(tailPolyline)
+          .filter(Boolean);
         watchedWraps.forEach((field) => field.querySelectorAll(".bubble-slot").forEach((slot) => {
           if (slot._respawning || getComputedStyle(field).opacity === "0") return;
-          if (targets.some((target) => touchesDandelion(slot, target))) slot.dispatchEvent(new Event("bubble:collision"));
+          if (targets.some((target) => touchesDandelion(slot, target)) ||
+              tails.some((tail) => touchesTail(slot, tail)))
+            slot.dispatchEvent(new Event("bubble:collision"));
         }));
       }
       collisionRaf = requestAnimationFrame(frame);
     };
     collisionRaf = requestAnimationFrame(frame);
   };
+  // How long a touched bubble takes to fade. Single source of truth: it is handed
+  // to the CSS as --c-dur and used for the respawn timer, so the two cannot drift.
+  const COLLISION_FADE_MS = 1100;
+
   const bindCollisionRespawn = (slot, relocate) => slot.addEventListener("bubble:collision", () => {
     if (slot._respawning) return;
     slot._respawning = true;
+    // Freeze the pose the collision caught it in, FIRST. The fade in styles.css
+    // is !important, so it replaces the slot's own cycle -- and a keyframe set
+    // that does not say where it starts from starts from the element's BASE
+    // style. A .bubble-slot is `opacity: 0` at rest (the cycle is what lights it
+    // up), so the fade used to start already invisible: the bubble did not fade
+    // on contact, it blinked out. Base `transform` is none for the same reason,
+    // which snapped it back to its untranslated spot in the same frame. Handing
+    // the live values over as the fade's starting point is what makes it ease out
+    // from exactly where and how it was.
+    const cs = getComputedStyle(slot);
+    slot.style.setProperty("--c-opacity", cs.opacity);
+    slot.style.setProperty("--c-transform", cs.transform);
+    slot.style.setProperty("--c-dur", COLLISION_FADE_MS + "ms");
     slot.classList.add("bubble-collision");
     window.setTimeout(() => {
       relocate(slot);
       slot.style.setProperty("--ddelay", "0s");
       slot.classList.remove("bubble-collision");
+      slot.style.removeProperty("--c-opacity");
+      slot.style.removeProperty("--c-transform");
+      slot.style.removeProperty("--c-dur");
       slot._respawning = false;
-    }, 420);
+    }, COLLISION_FADE_MS);
   });
 
   const fill = (wrap, layout, accept) => {
@@ -379,65 +409,25 @@
       slot._pi = i;
       place(slot, i);
       const img = document.createElement("img");
-      img.className = "bubble";
+      // Path character: half the field swims a wave (sideways orbit), half
+      // floats (vertical bob). The SLOT owns fade + net travel, the IMAGE owns
+      // the path -- two elements, two transforms, neither overwrites the other.
+      // Own amplitude / period / phase per bubble so no two swim together.
+      img.className = "bubble " + (i % 2 ? "bubble--float" : "bubble--wave");
+      img.style.setProperty("--pa", (1.2 + Math.random() * 1.3).toFixed(2) + "cqw");
+      img.style.setProperty("--pdur", (7 + Math.random() * 6).toFixed(1) + "s");
+      img.style.setProperty("--pdelay", (-Math.random() * 13).toFixed(1) + "s");
       img.src = ASSETS[b.t];
       img.alt = "";
       img.decoding = "async";
       slot.appendChild(img);
       wrap.appendChild(slot);
-      slot.addEventListener("animationiteration", () => relocate(slot));
-      bindCollisionRespawn(slot, relocate);
-    });
-    watchCollisions(wrap);
-  };
-
-  // Static motif filler (state 2): each bubble is a small copy of the dandelion
-  // puff (#sub-purple-motif) at a FIXED spot. `b.m` marks a magenta bubble.
-  const SVGNS = "http://www.w3.org/2000/svg";
-  // The reference composition is fixed: each authored entry supplies both its
-  // centre and its diameter, so reloads preserve the exact arrangement.
-  const fillMotif = (wrap, layout, motifId) => {
-    const sizeScales = shuffledSizeScales(layout.length);
-    const pool = buildPool(layout);
-    const taken = new Array(pool.length).fill(false);
-    const place = (slot, idx) => {
-      const p = pool[idx];
-      slot.style.setProperty("--bx", p.x.toFixed(2) + "%");
-      slot.style.setProperty("--by", p.y.toFixed(2) + "%");
-      slot.style.setProperty("--bs", (p.s * slot._sizeScale).toFixed(2) + "%");
-    };
-    const relocate = (slot) => {
-      const current = slot._pi;
-      if (current != null) taken[current] = false;
-      const free = pool.map((_, i) => i).filter((i) => !taken[i] && i !== current);
-      const options = free.filter((i) => !current || d2(pool[i].x, pool[i].y, pool[current].x, pool[current].y) >= 25);
-      const next = (options.length ? options : free)[(Math.random() * (options.length || free.length)) | 0];
-      if (next == null) { if (current != null) taken[current] = true; return; }
-      taken[next] = true;
-      slot._pi = next;
-      place(slot, next);
-    };
-    layout.forEach((b, i) => {
-      const slot = document.createElement("div");
-      slot.className = "bubble-slot bubble-motif-slot";
-      slot._sizeScale = sizeScales[i];
-      slot._pi = i;
-      taken[i] = true;
-      place(slot, i);
-      setBatchCycle(slot, i, layout.length);
-      const angle = Math.random() * Math.PI * 2;
-      slot.style.setProperty("--dx", (Math.cos(angle) * 2.6).toFixed(2) + "cqw");
-      slot.style.setProperty("--dy", (Math.sin(angle) * 2.6).toFixed(2) + "cqw");
-      const svg = document.createElementNS(SVGNS, "svg");
-      svg.setAttribute("viewBox", "-1.12 -1.12 2.24 2.24");
-      svg.setAttribute("class", "bubble-motif" + (b.m ? " bubble--magenta" : ""));
-      svg.setAttribute("aria-hidden", "true");
-      const use = document.createElementNS(SVGNS, "use");
-      use.setAttribute("href", motifId);
-      svg.appendChild(use);
-      slot.appendChild(svg);
-      wrap.appendChild(slot);
-      slot.addEventListener("animationiteration", () => relocate(slot));
+      // Only the SLOT's own cycle relocates. The image's path animation raises
+      // its own animationiteration, which bubbles up here -- acting on it would
+      // teleport the bubble mid-life, in full view.
+      slot.addEventListener("animationiteration", (e) => {
+        if (e.target === slot) relocate(slot);
+      });
       bindCollisionRespawn(slot, relocate);
     });
     watchCollisions(wrap);
@@ -490,39 +480,10 @@
     fill(wrap, LAYOUT, accept1);
     fill(wrap, LAYOUT_HALO, acceptHalo); // the ring hugging the purple sub-branches
     addFixed(wrap, EXTRA1); // 5 extra bubbles in the empty space left of the purple plant
+    fill(wrap, LAYOUT_TAIL, acceptTail); // the band flanking the purple tail
     app.prepend(wrap);
 
-    // State-2 field: puff-motif bubbles hand-placed to the reference (with the
-    // magenta ones), hidden until labels.js lights it. Static -- no drift/migration.
-    const wrap2 = document.createElement("div");
-    wrap2.className = "bubbles bubbles--motif bubbles--phase2 bubbles--phase2-purple";
-    wrap2.setAttribute("aria-hidden", "true");
-    fillMotif(wrap2, LAYOUT2, "#sub-purple-motif");
-    app.prepend(wrap2);
-
-    // State-3 field: the halo around the CENTRED purple plant, hidden until a purple
-    // drill lights it (see the drill listeners below).
-    const wrap3 = document.createElement("div");
-    wrap3.className = "bubbles bubbles--drift bubbles--phase3 bubbles--phase3-purple";
-    wrap3.setAttribute("aria-hidden", "true");
-    fill(wrap3, LAYOUT3);
-    app.prepend(wrap3);
-
-    // Drill wiring: light the purple halo only while PURPLE is the drilled plant,
-    // and only AFTER it has finished growing.
-    // Light the purple halo the moment a PURPLE drill begins, so it is present and
-    // STAYS while the plant grows into it (not faded out then back in after). A
-    // green drill clears it; `grown` re-asserts as a safety net.
-    const litPurple = (on) => wrap3.classList.toggle("is-lit", on);
-    const setPurple = (e) => litPurple(!!e.detail && e.detail.color === "purple");
-    document.addEventListener("dandelion:drillstart", setPurple);
-    document.addEventListener("dandelion:grown", setPurple);
-    document.addEventListener("dandelion:reset", () => litPurple(false));
-    document.addEventListener("dandelion:undrill", () => litPurple(false));
-
-    console.log(
-      `[purple bubbles] ${LAYOUT.length} state-1 + ${LAYOUT2.length} state-2 + ${LAYOUT3.length} state-3 bubbles placed`
-    );
+    console.log(`[purple bubbles] ${LAYOUT.length + LAYOUT_HALO.length + EXTRA1.length + LAYOUT_TAIL.length} bubbles placed`);
   };
   if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", build);

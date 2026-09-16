@@ -228,17 +228,32 @@ body {
   user-select: none;
   /* Only opacity is transitioned; the sway/rise/bloom animations are untouched.
      Living on .branch (not the hide class) means a later fade-in is smooth too. */
-  transition: opacity 0.8s ease-in-out;
+  transition: opacity 0.8s ease-in-out, filter 0.6s ease;
+}
+
+/* Reading a card dims every OTHER plant, sub-branches and labels with it, so the
+   card and the plant it belongs to carry the eye. filter, not opacity: opacity is
+   one of the posed properties infobox.js freezes inline through a press, and the
+   two would fight over the same declaration. Must match DIM_MS in infobox.js. */
+.branch.is-dimmed,
+.sub-slot.is-dimmed,
+.bubbles.is-dimmed {
+  filter: opacity(0.35);
+}
+
+/* The pressed puff is the only thing left at full strength, so its own plant's
+   OTHER puffs step back with everything else. Only `filter` is transitioned
+   here: a .sub-slot's transform is its PLACEMENT and must never animate. The
+   dimmed plant's own slots are deliberately left out of it -- they already sit
+   under a dimmed .branch, and a second filter would multiply down to nothing. */
+.sub-slot {
+  transition: filter 0.6s ease;
 }
 
 /* Reusable hide state, shared by the dandelions and the bubble fields: fades an
    element to transparent and stops it catching input, without removing it from
    the DOM. Remove the class to restore. The 0.8s transition lives on each target
    (.branch, .bubbles), so fading back in is smooth too. */
-.is-faded {
-  opacity: 0;
-  pointer-events: none;
-}
 
 /* Green: head + stem composed as one branch. The container keeps the 524 x 1285
    box the branch occupied before, so its size and position are unchanged. */
@@ -274,35 +289,13 @@ body {
 
 .branch__head {
   z-index: 1; /* the head always covers the top of its stem */
-  /* During the Space bloom the main circle's size is driven per frame by
-     labels.js, off the SAME eased openness curve as the petals: it draws in as
-     they gather to the centre and grows back out as they open, so the two are one
-     gesture rather than two clocks that nearly agree. That runs on `transform`,
-     leaving `scale` to the idle breathing underneath.
-
-     Both heads pivot at 50% 78% -- the bottom of the opaque core, BELOW where each
+  /* Both heads pivot at 50% 78% -- the bottom of the opaque core, BELOW where each
      tail's tip tucks in. A circle contracting toward a point past the joint keeps
      that joint buried under the core the whole way down; contracting about the
      centre instead pulls the rim past the purple tip (it meets the head at 48% of
      the radius) and leaves a stub of tail sticking out over the shrunken ball. */
 }
 
-/* The tail's top -- the stretch that tucks into the underside of the ball -- fades
-   out with the shrink and comes back only once the ball has fully grown again, so
-   the joint is never caught half-exposed. It rides the stroke gradient's FIRST
-   stop: above that stop's own y the gradient pads with its colour, so dropping its
-   opacity clears everything from the tip down and ramps back to solid at the next
-   stop (~29 units below on green, ~34 on purple) -- a soft hand-off, no visible cut,
-   and no extra mask or element. Out over the shrink (2.6s); back in only after the
-   4.8s grow-back has landed. */
-.stem-tuck {
-  transition: stop-opacity 1s ease-in-out 4.8s;
-}
-
-.app.is-blooming .stem-tuck {
-  stop-opacity: 0;
-  transition: stop-opacity 2.6s ease-in-out;
-}
 
 /* Green stem: its top tip (95% across its own width) meets the head centre at
    71.85%, tucked up behind the head's opaque core so the joint is seamless. */
@@ -453,6 +446,16 @@ body {
    clicks -- so a press on apparently empty background would drill into the
    dandelion that is not even on screen. Only the visible plant is pressable. */
 .is-faded .sub-slot {
+  pointer-events: none;
+  cursor: default;
+}
+
+/* ...nor on a puff that has stepped back while a card is open. The JS ignores
+   these presses anyway (see onPress in infobox.js); this is what stops the
+   cursor still advertising them as buttons. Placed after the `all` rule above so
+   it wins at equal specificity. */
+.branch.is-dimmed .sub-slot,
+.sub-slot.is-dimmed {
   pointer-events: none;
   cursor: default;
 }
@@ -636,21 +639,14 @@ body {
   animation-iteration-count: infinite;
 }
 
-/* The breath is a FIRST-STATE motion only, and it drops out wherever `scale` on
-   the branch belongs to something else:
-     .is-centered -- drilldown.js grows the spawned plant by transitioning the
-                     branch's inline `scale`, and a running animation on the
-                     same property would simply overwrite it;
-     .is-editing  -- the editor maps pointer position through the layer's
-                     rendered box, so a mid-breath scale would drop a dragged
-                     sub a percent or two off where it was released.
-   Only the breath is dropped; the sway keeps running in both. */
-.branch--green.is-centered,
+/* The breath drops out under .is-editing: the editor maps pointer position
+   through the layer's rendered box, so a mid-breath scale would drop a dragged
+   sub a percent or two off where it was released. Only the breath is dropped;
+   the sway keeps running. */
 .is-editing .branch--green {
   animation-name: sway-green;
 }
 
-.branch--purple.is-centered,
 .is-editing .branch--purple {
   animation-name: sway-purple;
 }
@@ -665,65 +661,86 @@ body {
    translate, so the flower travels exactly as before while staying round.
 -------------------------------------------------------------------------- */
 .branch--green .branch__stem {
-  transform-origin: 3.11% 79.1%; /* the anchor, in the stem box's own terms */
-  animation: rise-green 15s ease-in-out infinite;
+  transform-origin: 2.58% 84.54%; /* the anchor: where the stem crosses the
+                                     visible bottom edge, in the stem box's own
+                                     terms. NOT the path's end -- this box hangs
+                                     below the screen, so the path runs on past
+                                     it, and pivoting there let the rise drag the
+                                     visible foot sideways. */
+  animation: rise-green 13s ease-in-out -5s infinite;
 }
 
 /* --- the snake ------------------------------------------------------------
-   Both tails slither. The motion lives on the PATH, not the element: the path
-   morphs through a travelling wave, so a bend born at the foot climbs the tail
-   and leaves at the head, while both endpoints stay pinned to the pixel. A
-   transform could only lean or shear the whole tail at once -- a serpentine
-   needs a different offset at every height, which is why this is a `d` morph and
-   why the purple tail had to become inline SVG rather than an <img>.
+   Both tails bend. The motion lives on the PATH, not the element: the path
+   morphs between whole-tail POSES -- straight, bowed right, an S, bowed left,
+   a reverse S -- so the tail genuinely changes shape instead of leaning. A
+   transform could only tip or shear the whole tail at once; a bend needs a
+   different offset at every height, which is why this is a `d` morph and why
+   the purple tail had to become inline SVG rather than an <img>.
 
-   SYNCED, not merely similar: each tail's wave period is EXACTLY its own
-   branch's sway period (green 17s, purple 20s) and carries the same negative
-   delay, so the two are phase-locked. The crest arrives at the head at the same
-   point in every cycle the plant swings through, which is what makes the tail
-   look like it is driving the sway rather than wobbling underneath it.
+   Every pose is built from the SAME base path with a sideways offset that
+   falls to zero at both ends, so however hard the middle bends, the tail stays
+   welded to the head above it and to its foot below. The foot end zeroes where
+   the tail crosses the BOTTOM OF THE SCREEN, not where its path ends: green's
+   stem box hangs below the viewport, so its path runs on past the edge, and
+   tapering to the path's end left the visible foot sliding 17px. Every pose has
+   an identical segment structure, which is what lets `d` interpolate at all.
 
-   `linear` is deliberate. Easing each keyframe would make the crest accelerate
-   and stall eight times a lap; a travelling wave has to glide at a constant rate
-   to read as one continuous slither -- the same reason a spinner is linear while
-   a UI transition never is. The eight phases per cycle keep that glide smooth.
+   Bend depth is 15% of each tail's own horizontal span (green ~14 units, purple
+   ~22), so both read equally strongly despite the purple tail being wider.
+
+   LINEAR, and no longer eased. `ease-in-out` decelerated to a standstill at each
+   of the eight poses, so the tail spent much of its cycle visibly parked -- it
+   read as bending, stopping, bending again. Linear holds one steady rate right
+   through, so the tail is always in the middle of changing shape. The poses are
+   still the same eight; they are now passed through instead of arrived at.
+
+   Faster too (34s -> 26s, 40s -> 30s), so a full pass through the set is short
+   enough to read as continuous movement. That drops the old exact 2:1 lock to
+   the sway, which is fine -- the periods across the scene are deliberately
+   unrelated now, and the head lean is what keeps the circle agreeing with the
+   tail's shape (see head-lean; it rides this same clock and curve).
 -------------------------------------------------------------------------- */
 .branch--green .branch__stem-path {
-  animation: stem-snake-green 17s linear -4s infinite;
+  animation: stem-snake-green 12s linear -4s infinite;
 }
 
 .branch--purple .branch__stem {
   transform-origin: 5.8% 100%;
-  animation: rise-purple 15s ease-in-out infinite;
+  animation: rise-purple 19s ease-in-out -11s infinite;
 }
 
 .branch--purple .branch__stem-path {
-  animation: stem-snake-purple 20s linear -7s infinite;
+  animation: stem-snake-purple 14s linear -6s infinite;
 }
 
-/* Green keeps no independent head drift: a drift moves the head without a
-   matching move on the stem top, which is exactly what opens a gap between the
-   tail and the circle. The head's only travel is the rise/lift it shares with
-   the stem, so the joint can never separate. (Purple keeps its drift.)
+/* THE JOINT IS THE PIVOT.
 
-   Its bloom is anchored at the ball's bottom-centre (~78% down the head box --
-   the bottom of the opaque core, where the tail tucks in) rather than the head
-   centre, so breathing in can never lift the circle off the tail's top. The
-   subs share that pivot so the puff cluster and the ball breathe as one and
-   never slide against each other. */
-/* Purple shares the same anchor, for the same reason: the Space bloom's shrink
-   rides this pivot, and contracting toward a point below the joint keeps its tail
-   tip buried under the core instead of poking out over the shrunken ball. Its
-   subs match it so the puff cluster and the ball still move as one. */
+   Each tail's top point is authored to land exactly on its head's centre, and
+   the numbers say so: green's tip sits at 72.03% / 21.75% of its branch box and
+   its head centre at 72.03% / 21.75%; purple's at 90.49% / 4.56% against a
+   centre of 90.49% / 4.56%. So the circle is not resting ON the tail -- it is
+   threaded onto it at the middle.
+
+   Which means every rotation and every scale the head runs must pivot THERE.
+   `50% 50%` is the head's own centre, so the lean spins the ball about the point
+   the tail ends at and the bloom swells around it: neither can move that point,
+   at any phase of any cycle. (This used to be 50% 78% -- picked back when the tip
+   met the ball below centre -- and a scale about a point BELOW the joint walks
+   the joint itself up and down, which is what let the tail drift off the middle.)
+   The subs share the pivot so the puff cluster turns and breathes with the ball
+   rather than sliding against it.
+
+   Neither head keeps an independent drift. A drift is a translate the stem does
+   not track, and there is no pivot that can save a joint from a translate -- it
+   is the one thing that pulls the circle straight off the tail. Purple's
+   `float-purple` was the last of them and is gone; the head's only travel is now
+   the lift it shares, tick for tick, with the stem's rise. */
 .branch--green .branch__head,
 .branch--green .subs,
 .branch--purple .branch__head,
 .branch--purple .subs {
-  transform-origin: 50% 78%;
-}
-
-.branch--purple .branch__head {
-  animation: float-purple 23s ease-in-out -13s infinite;
+  transform-origin: 50% 50%;
 }
 
 /* --- Bloom -----------------------------------------------------------------
@@ -744,19 +761,19 @@ body {
 -------------------------------------------------------------------------- */
 .branch--green .branch__head,
 .branch--green .subs {
-  animation-name: bloom-green, lift-green;
-  animation-duration: 18s, 15s;
-  animation-delay: -3s, 0s;
-  animation-timing-function: ease-in-out, ease-in-out;
+  animation-name: bloom-green, lift-green, head-lean, head-follow-green;
+  animation-duration: 18s, 13s, 12s, 12s;
+  animation-delay: -3s, -5s, -4s, -4s;
+  animation-timing-function: ease-in-out, ease-in-out, linear, linear;
   animation-iteration-count: infinite;
 }
 
 .branch--purple .branch__head,
 .branch--purple .subs {
-  animation-name: bloom-purple, lift-purple;
-  animation-duration: 21s, 15s;
-  animation-delay: -12s, 0s;
-  animation-timing-function: ease-in-out, ease-in-out;
+  animation-name: bloom-purple, lift-purple, head-lean-purple, head-follow-purple;
+  animation-duration: 21s, 19s, 14s, 14s;
+  animation-delay: -12s, -11s, -6s, -6s;
+  animation-timing-function: ease-in-out, ease-in-out, linear, linear;
   animation-iteration-count: infinite;
 }
 
@@ -764,53 +781,82 @@ body {
    the drift (see above), so its head runs only bloom + the shared lift -- the
    two motions the stem tracks exactly, so the tail never parts from the circle. */
 .branch--green .branch__head {
-  animation-name: bloom-green, lift-green;
-  animation-duration: 18s, 15s;
-  animation-delay: -3s, 0s;
-  animation-timing-function: ease-in-out, ease-in-out;
+  animation-name: bloom-green, lift-green, head-lean, head-follow-green;
+  animation-duration: 18s, 13s, 12s, 12s;
+  animation-delay: -3s, -5s, -4s, -4s;
+  animation-timing-function: ease-in-out, ease-in-out, linear, linear;
 }
 
 .branch--purple .branch__head {
-  animation-name: float-purple, bloom-purple, lift-purple;
-  animation-duration: 23s, 21s, 15s;
-  animation-delay: -13s, -12s, 0s;
-  animation-timing-function: ease-in-out, ease-in-out, ease-in-out;
+  animation-name: bloom-purple, lift-purple, head-lean-purple, head-follow-purple;
+  animation-duration: 21s, 19s, 14s, 14s;
+  animation-delay: -12s, -11s, -6s, -6s;
+  animation-timing-function: ease-in-out, ease-in-out, linear, linear;
 }
 
-/* Sway, rise, lift and drift all run on one ease-in-out curve between just the
-   two turning points. The branch decelerates smoothly into each extreme and
-   accelerates back out, with no mid-travel easing switches -- so there are no
-   velocity jumps or sharp direction changes anywhere in the cycle. Every track
-   runs on a different period, so the combined pose still never repeats. */
+/* Nothing here is a metronome any more.
+
+   The sway used to be one symmetric swing per period -- out, back, repeat -- and
+   two plants doing that side by side read as machinery however long the periods
+   were. Each sway now turns at FOUR uneven stops with unequal reach, so a single
+   period already has a rhythm of its own and no half of it mirrors the other.
+   Green and purple are given different stops, so they never trace the same shape.
+
+   The rise and the lift no longer share a 15s beat across the two plants either
+   -- that shared period was the loudest thing locking them together, both heads
+   drifting up and settling at the same instant. Green now runs 13s, purple 19s.
+   WITHIN one plant the two must stay identical (13s/-5s and 19s/-11s): the lift
+   is what makes the head travel exactly as far as the stem top does, and any gap
+   between those two periods would part the circle from its tail.
+   
+   Still ease-in-out at every stop, so the branch decelerates into each turn and
+   accelerates out of it -- uneven, never jerky. With every period now mutually
+   prime-ish (13, 17, 18, 19, 21, 23, 34, 40) the combined pose does not repeat
+   for hours. */
 /* The whole-plant breath. Three stops on one ease-in-out curve is a pure sine:
    it eases out of the bottom of the breath, eases into the top, and never
    changes direction anywhere in between. Centred just under 1 so the plant is
    at its authored size roughly half the time and never reads as inflated. */
+/* The peak is a variable: wander.js hands it a new one at the end of every
+   cycle, so no two breaths are the same depth. The fallback is the authored
+   value, so the scene is correct with the script absent. */
 @keyframes breathe-green {
-  0%   { scale: 0.9955; }
-  50%  { scale: 1.0100; }
-  100% { scale: 0.9955; }
+  0%   { scale: 1; }
+  27%  { scale: 0.9955; }
+  63%  { scale: var(--br, 1.0100); }
+  100% { scale: 1; }
 }
 
 @keyframes breathe-purple {
-  0%   { scale: 0.9960; }
-  50%  { scale: 1.0105; }
-  100% { scale: 0.9960; }
+  0%   { scale: 1; }
+  24%  { scale: 0.9960; }
+  61%  { scale: var(--br, 1.0105); }
+  100% { scale: 1; }
 }
 
+/* Three of the four turning points are variables, re-rolled by wander.js at
+   every wrap -- so the reach, the fall-back and the second lean are different on
+   every single swing. 0% and 100% stay fixed and equal: that is the value the
+   plant is sitting on at the moment the numbers change, so nothing jumps. */
 @keyframes sway-green {
-  0%   { rotate: -2.1deg; }
-  50%  { rotate: 2.3deg; }
-  100% { rotate: -2.1deg; }
+  0%   { rotate: 0deg; }
+  18%  { rotate: -2.1deg; }
+  40%  { rotate: var(--sw1, 2.3deg); }
+  60%  { rotate: var(--sw2, -0.6deg); }
+  82%  { rotate: var(--sw3, 1.4deg); }
+  100% { rotate: 0deg; }
 }
 
 /* Purple swings a little less to the right than to the left: its sub-branch
    cluster reaches ~99% of the screen width, so a symmetric swing would clip it
    on the right edge. */
 @keyframes sway-purple {
-  0%   { rotate: 1.45deg; }
-  50%  { rotate: -2deg; }
-  100% { rotate: 1.45deg; }
+  0%   { rotate: 0deg; }
+  16%  { rotate: 1.45deg; }
+  36%  { rotate: var(--sw1, -2deg); }
+  58%  { rotate: var(--sw2, 0.9deg); }
+  79%  { rotate: var(--sw3, -1.5deg); }
+  100% { rotate: 0deg; }
 }
 
 /* The rise: scaleY about the anchor, so the head lifts and settles while the
@@ -823,16 +869,23 @@ body {
    period unrelated to the sway, drift and bloom, so the pair never reads as an
    exact mirror. Both swing symmetrically about the neutral resting height, so
    the flowers rest exactly where the layout places them. */
+/* --ra is the cycle's reach AND its direction, re-rolled by wander.js at every
+   wrap: positive dips first, negative rises first, and the size varies. The rise
+   and the lift below multiply the SAME variable, so whatever it is this cycle,
+   the head still travels exactly as far as the stem top does. The 0%/100% stops
+   ignore it -- they are the authored pose, which is what the resume lands on. */
 @keyframes rise-green {
-  0%   { scale: 1 0.975; }   /* low  */
-  50%  { scale: 1 1.025; }   /* tall */
-  100% { scale: 1 0.975; }
+  0%   { scale: 1 1; }       /* authored height -- where a resume starts */
+  25%  { scale: 1 calc(1 - 0.025 * var(--ra, 1)); }
+  75%  { scale: 1 calc(1 + 0.025 * var(--ra, 1)); }
+  100% { scale: 1 1; }
 }
 
 @keyframes rise-purple {
-  0%   { scale: 1 1.025; }   /* tall */
-  50%  { scale: 1 0.975; }   /* low  */
-  100% { scale: 1 1.025; }
+  0%   { scale: 1 1; }
+  25%  { scale: 1 calc(1 + 0.025 * var(--ra, 1)); }
+  75%  { scale: 1 calc(1 - 0.025 * var(--ra, 1)); }
+  100% { scale: 1 1; }
 }
 
 /* The head group's half of the rise: the same cycle and the same two turning
@@ -845,15 +898,17 @@ body {
    lengths scale with the 9:20 box, so the ratio is fixed and the motion stays
    responsive. */
 @keyframes lift-green {
-  0%   { translate: 0 12.15%; }
-  50%  { translate: 0 -12.15%; }
-  100% { translate: 0 12.15%; }
+  0%   { translate: 0 0; }
+  25%  { translate: 0 calc(10.50% * var(--ra, 1)); }
+  75%  { translate: 0 calc(-10.50% * var(--ra, 1)); }
+  100% { translate: 0 0; }
 }
 
 @keyframes lift-purple {
-  0%   { translate: 0 -14.68%; }
-  50%  { translate: 0 14.68%; }
-  100% { translate: 0 -14.68%; }
+  0%   { translate: 0 0; }
+  25%  { translate: 0 calc(-13.35% * var(--ra, 1)); }
+  75%  { translate: 0 calc(13.35% * var(--ra, 1)); }
+  100% { translate: 0 0; }
 }
 
 /* Middle-only tail bend. Every point's x is offset by A*sin(pi * y / 396): that
@@ -863,72 +918,214 @@ body {
    midsection bows. Left bow (A=-5) eases to right bow (A=+5) and back. The base
    `d` on the element is the straight path, so reduced motion shows no bend. */
 /* The travelling wave, generated so every phase shares one segment structure
-   (the requirement for `d` to interpolate at all). Offset at each height is
-   A * taper(u) * sin(2pi*(1.35u - t)): 1.35 waves visible along the tail, and a
-   taper that reaches zero at BOTH ends so the ground anchor and the head joint
-   never move. Amplitude is ~5 units on a ~100-unit-wide box -- a slither, not a
-   thrash. */
-/* The travelling wave, generated so every phase shares one segment structure
-   (the requirement for `d` to interpolate at all). Offset at each height is
-   A * taper(u) * sin(2pi*(1.35u - t)): 1.35 waves visible along the tail, and a
-   taper that reaches zero at BOTH ends so the ground anchor and the head joint
-   never move. Amplitude is ~5 units on a ~100-unit-wide box -- a slither, not a
-   thrash. */
+   (the requirement for `d` to interpolate at all). Every point's x is offset by
+
+       A * cos(pi*u/2) * sin(2pi*(u - t))
+
+   with u the height normalised over the TAIL'S OWN SPAN, y0..yEnd -- 0 at the
+   tip under the circle, 1 at the foot. (Not y/yEnd: both stems are authored
+   starting part-way down their viewBox, so that would put the taper's zero in
+   the wrong place entirely.)
+
+   THE TAPER IS A WHIP, and this is the piece that matters. It is 0 at the FOOT
+   and 1 at the TIP: the tail is held where it is planted and free where the
+   circle is. It used to be pinned at both ends, which kept the tip nailed in
+   place -- safe, but it meant the circle could not be carried by the tail at all,
+   because the part of the tail it is attached to never went anywhere. Now the tip
+   swings the full amplitude and head-follow-* hands the circle exactly that
+   swing, so the tail leads and the circle rides it. cos gives a flat crown at the
+   free end, so the tip leads the stroke instead of cracking at the end of it.
+
+   ONE wavelength (not 1.35, not 2). At any instant the tail holds a single S --
+   one bow out, one back -- and that S climbs from the foot to the tip over the
+   cycle. More crests read as a snake thrashing; one reads as a stem bending.
+
+   Amplitude is 6.5 units on green's 101-wide box and 10.5 on purple's 166 -- the
+   same share of each box, so the two bend alike relative to their own size.
+   Twelve phases per lap keep the glide smooth.
+
+   To retune, edit A / F / N in the generator and regenerate ALL THREE of this,
+   head-follow-* and head-lean-* together. They are one mechanism: the poses, the
+   circle's travel along them, and the circle's tilt on them. */
 @keyframes stem-snake-green {
   0%,
   100% {
-    d: path("M 96.08 0.00 C 96.25 3.30 97.13 13.20 97.49 19.80 C 97.91 26.40 98.20 33.00 98.31 39.60 C 98.42 46.20 98.33 52.80 98.00 59.40 C 97.62 66.00 97.00 72.60 96.05 79.20 C 95.02 85.80 93.70 92.40 91.97 99.00 C 90.16 105.60 88.00 112.20 85.43 118.80 C 82.77 125.40 79.75 132.00 76.35 138.60 C 72.93 145.20 69.13 151.80 65.11 158.40 C 61.11 165.00 56.75 171.60 52.43 178.20 C 48.18 184.80 43.67 191.40 39.51 198.00 C 35.45 204.60 31.33 211.20 27.81 217.80 C 24.39 224.40 21.18 231.00 18.64 237.60 C 16.17 244.20 14.23 250.80 12.67 257.40 C 11.14 264.00 10.12 270.60 9.23 277.20 C 8.33 283.80 7.72 290.40 7.19 297.00 C 6.59 303.60 6.16 310.20 5.77 316.80 C 5.31 323.40 4.94 330.00 4.59 336.60 C 4.17 343.20 3.81 349.80 3.50 356.40 C 3.15 363.00 2.94 369.60 2.70 376.20 C 2.45 382.80 2.20 392.70 2.10 396.00");
+    d: path("M96.34 19.99 C96.48 26.53 97.19 33.06 96.94 39.60 C96.69 46.20 96.24 52.80 95.57 59.40 C94.90 66.00 94.04 72.60 92.92 79.20 C91.80 85.80 90.47 92.40 88.84 99.00 C87.21 105.60 85.33 112.20 83.13 118.80 C80.92 125.40 78.42 132.00 75.60 138.60 C72.79 145.20 69.63 151.80 66.25 158.40 C62.88 165.00 59.12 171.60 55.35 178.20 C51.59 184.80 47.49 191.40 43.65 198.00 C39.81 204.60 35.82 211.20 32.32 217.80 C28.82 224.40 25.44 231.00 22.63 237.60 C19.82 244.20 17.47 250.80 15.44 257.40 C13.41 264.00 11.86 270.60 10.45 277.20 C9.03 283.80 7.93 290.40 6.94 297.00 C5.95 303.60 5.18 310.20 4.52 316.80 C3.86 323.40 3.37 330.00 2.97 336.60 C2.58 343.20 2.30 349.80 2.13 356.40 C1.96 363.00 1.97 369.60 1.97 376.20 C1.96 382.80 2.08 392.70 2.10 396.00");
   }
-  12.5% {
-    d: path("M 96.08 0.00 C 96.11 3.30 96.59 13.20 96.73 19.80 C 96.94 26.40 97.07 33.00 97.05 39.60 C 97.11 46.20 97.02 52.80 96.76 59.40 C 96.52 66.00 96.10 72.60 95.42 79.20 C 94.70 85.80 93.74 92.40 92.41 99.00 C 91.02 105.60 89.29 112.20 87.15 118.80 C 84.89 125.40 82.25 132.00 79.19 138.60 C 76.05 145.20 72.46 151.80 68.58 158.40 C 64.65 165.00 60.28 171.60 55.86 178.20 C 51.44 184.80 46.69 191.40 42.21 198.00 C 37.78 204.60 33.25 211.20 29.28 217.80 C 25.39 224.40 21.71 231.00 18.69 237.60 C 15.77 244.20 13.41 250.80 11.46 257.40 C 9.60 264.00 8.30 270.60 7.20 277.20 C 6.15 283.80 5.47 290.40 4.91 297.00 C 4.37 303.60 4.04 310.20 3.80 316.80 C 3.52 323.40 3.37 330.00 3.25 336.60 C 3.09 343.20 2.96 349.80 2.88 356.40 C 2.73 363.00 2.70 369.60 2.59 376.20 C 2.43 382.80 2.22 392.70 2.10 396.00");
+  8.3333% {
+    d: path("M 93.09 19.99C 93.86 26.53 95.24 33.06 95.68 39.60C 96.14 46.20 96.40 52.80 96.43 59.40C 96.45 66.00 96.25 72.60 95.75 79.20C 95.21 85.80 94.40 92.40 93.25 99.00C 92.01 105.60 90.45 112.20 88.51 118.80C 86.48 125.40 84.09 132.00 81.28 138.60C 78.42 145.20 75.14 151.80 71.56 158.40C 67.94 165.00 63.86 171.60 59.74 178.20C 55.56 184.80 51.01 191.40 46.70 198.00C 42.38 204.60 37.86 211.20 33.87 217.80C 29.87 224.40 26.00 231.00 22.74 237.60C 19.51 244.20 16.76 250.80 14.38 257.40C 12.05 264.00 10.23 270.60 8.62 277.20C 7.03 283.80 5.84 290.40 4.79 297.00C 3.80 303.60 3.07 310.20 2.49 316.80C 1.95 323.40 1.60 330.00 1.38 336.60C 1.18 343.20 1.10 349.80 1.13 356.40C 1.17 363.00 1.38 369.60 1.55 376.20C 1.72 382.80 2.03 392.70 2.10 396.00");
+  }
+  16.6667% {
+    d: path("M 90.71 19.99C 91.24 26.53 92.41 33.06 92.67 39.60C 92.99 46.20 93.16 52.80 93.14 59.40C 93.15 66.00 92.98 72.60 92.56 79.20C 92.13 85.80 91.48 92.40 90.50 99.00C 89.49 105.60 88.18 112.20 86.51 118.80C 84.77 125.40 82.69 132.00 80.20 138.60C 77.66 145.20 74.70 151.80 71.44 158.40C 68.12 165.00 64.33 171.60 60.49 178.20C 56.56 184.80 52.25 191.40 48.14 198.00C 43.97 204.60 39.62 211.20 35.72 217.80C 31.80 224.40 27.98 231.00 24.72 237.60C 21.47 244.20 18.68 250.80 16.22 257.40C 13.79 264.00 11.86 270.60 10.11 277.20C 8.39 283.80 7.03 290.40 5.83 297.00C 4.67 303.60 3.79 310.20 3.05 316.80C 2.36 323.40 1.89 330.00 1.55 336.60C 1.25 343.20 1.09 349.80 1.07 356.40C 1.07 363.00 1.26 369.60 1.44 376.20C 1.62 382.80 2.00 392.70 2.10 396.00");
   }
   25% {
-    d: path("M 96.08 0.00 C 96.04 3.30 96.26 13.20 96.17 19.80 C 96.13 26.40 96.00 33.00 95.73 39.60 C 95.55 46.20 95.26 52.80 94.82 59.40 C 94.47 66.00 93.99 72.60 93.32 79.20 C 92.68 85.80 91.87 92.40 90.76 99.00 C 89.65 105.60 88.26 112.20 86.51 118.80 C 84.69 125.40 82.51 132.00 79.92 138.60 C 77.25 145.20 74.13 151.80 70.69 158.40 C 67.15 165.00 63.12 171.60 58.99 178.20 C 54.79 184.80 50.17 191.40 45.76 198.00 C 41.30 204.60 36.68 211.20 32.53 217.80 C 28.40 224.40 24.42 231.00 21.05 237.60 C 17.74 244.20 14.96 250.80 12.58 257.40 C 10.29 264.00 8.57 270.60 7.07 277.20 C 5.66 283.80 4.65 290.40 3.83 297.00 C 3.07 303.60 2.58 310.20 2.24 316.80 C 1.93 323.40 1.80 330.00 1.76 336.60 C 1.70 343.20 1.73 349.80 1.82 356.40 C 1.87 363.00 2.03 369.60 2.12 376.20 C 2.13 382.80 2.16 392.70 2.10 396.00");
+    d: path("M 89.84 19.99C 90.02 26.53 90.85 33.06 90.81 39.60C 90.84 46.20 90.74 52.80 90.50 59.40C 90.31 66.00 89.99 72.60 89.46 79.20C 88.96 85.80 88.28 92.40 87.32 99.00C 86.36 105.60 85.14 112.20 83.62 118.80C 82.03 125.40 80.14 132.00 77.89 138.60C 75.60 145.20 72.90 151.80 69.93 158.40C 66.90 165.00 63.42 171.60 59.86 178.20C 56.24 184.80 52.20 191.40 48.37 198.00C 44.46 204.60 40.34 211.20 36.67 217.80C 32.93 224.40 29.27 231.00 26.15 237.60C 22.99 244.20 20.27 250.80 17.85 257.40C 15.43 264.00 13.49 270.60 11.69 277.20C 9.92 283.80 8.46 290.40 7.16 297.00C 5.88 303.60 4.87 310.20 4.00 316.80C 3.18 323.40 2.57 330.00 2.10 336.60C 1.68 343.20 1.42 349.80 1.29 356.40C 1.20 363.00 1.32 369.60 1.46 376.20C 1.61 382.80 1.99 392.70 2.10 396.00");
   }
-  37.5% {
-    d: path("M 96.08 0.00 C 96.09 3.30 96.32 13.20 96.14 19.80 C 95.96 26.40 95.63 33.00 95.12 39.60 C 94.66 46.20 94.06 52.80 93.32 59.40 C 92.67 66.00 91.91 72.60 90.98 79.20 C 90.14 85.80 89.18 92.40 87.98 99.00 C 86.85 105.60 85.52 112.20 83.90 118.80 C 82.28 125.40 80.37 132.00 78.12 138.60 C 75.85 145.20 73.17 151.80 70.20 158.40 C 67.15 165.00 63.63 171.60 59.99 178.20 C 56.26 184.80 52.08 191.40 48.07 198.00 C 43.95 204.60 39.60 211.20 35.66 217.80 C 31.66 224.40 27.73 231.00 24.34 237.60 C 20.93 244.20 17.98 250.80 15.38 257.40 C 12.81 264.00 10.76 270.60 8.92 277.20 C 7.14 283.80 5.76 290.40 4.57 297.00 C 3.46 303.60 2.65 310.20 2.03 316.80 C 1.47 323.40 1.15 330.00 0.97 336.60 C 0.83 343.20 0.83 349.80 0.94 356.40 C 1.06 363.00 1.33 369.60 1.56 376.20 C 1.74 382.80 2.05 392.70 2.10 396.00");
+  33.3333% {
+    d: path("M 90.71 19.99C 90.53 26.53 91.00 33.06 90.59 39.60C 90.25 46.20 89.80 52.80 89.22 59.40C 88.71 66.00 88.09 72.60 87.29 79.20C 86.55 85.80 85.67 92.40 84.54 99.00C 83.46 105.60 82.16 112.20 80.58 118.80C 79.00 125.40 77.13 132.00 74.96 138.60C 72.78 145.20 70.23 151.80 67.43 158.40C 64.61 165.00 61.36 171.60 58.02 178.20C 54.67 184.80 50.90 191.40 47.33 198.00C 43.71 204.60 39.86 211.20 36.44 217.80C 32.96 224.40 29.53 231.00 26.63 237.60C 23.66 244.20 21.11 250.80 18.84 257.40C 16.53 264.00 14.68 270.60 12.95 277.20C 11.19 283.80 9.75 290.40 8.43 297.00C 7.12 303.60 6.03 310.20 5.10 316.80C 4.18 323.40 3.47 330.00 2.88 336.60C 2.35 343.20 1.96 349.80 1.73 356.40C 1.54 363.00 1.56 369.60 1.62 376.20C 1.70 382.80 2.00 392.70 2.10 396.00");
+  }
+  41.6667% {
+    d: path("M 93.09 19.99C 92.64 26.53 92.80 33.06 92.07 39.60C 91.39 46.20 90.59 52.80 89.64 59.40C 88.77 66.00 87.79 72.60 86.63 79.20C 85.55 85.80 84.35 92.40 82.92 99.00C 81.56 105.60 80.03 112.20 78.23 118.80C 76.48 125.40 74.48 132.00 72.20 138.60C 69.96 145.20 67.38 151.80 64.61 158.40C 61.85 165.00 58.69 171.60 55.48 178.20C 52.28 184.80 48.69 191.40 45.33 198.00C 41.91 204.60 38.29 211.20 35.11 217.80C 31.88 224.40 28.70 231.00 26.04 237.60C 23.30 244.20 20.97 250.80 18.92 257.40C 16.79 264.00 15.11 270.60 13.53 277.20C 11.90 283.80 10.56 290.40 9.30 297.00C 8.04 303.60 6.97 310.20 6.03 316.80C 5.10 323.40 4.34 330.00 3.69 336.60C 3.08 343.20 2.61 349.80 2.28 356.40C 1.98 363.00 1.91 369.60 1.87 376.20C 1.86 382.80 2.04 392.70 2.10 396.00");
   }
   50% {
-    d: path("M 96.08 0.00 C 96.23 3.30 96.73 13.20 96.67 19.80 C 96.53 26.40 96.18 33.00 95.57 39.60 C 94.96 46.20 94.15 52.80 93.14 59.40 C 92.18 66.00 91.08 72.60 89.79 79.20 C 88.58 85.80 87.24 92.40 85.71 99.00 C 84.26 105.60 82.66 112.20 80.83 118.80 C 79.07 125.40 77.09 132.00 74.85 138.60 C 72.65 145.20 70.13 151.80 67.39 158.40 C 64.65 165.00 61.49 171.60 58.27 178.20 C 55.00 184.80 51.31 191.40 47.79 198.00 C 44.17 204.60 40.31 211.20 36.83 217.80 C 33.25 224.40 29.70 231.00 26.62 237.60 C 23.47 244.20 20.71 250.80 18.21 257.40 C 15.68 264.00 13.60 270.60 11.67 277.20 C 9.73 283.80 8.14 290.40 6.69 297.00 C 5.31 303.60 4.20 310.20 3.27 316.80 C 2.41 323.40 1.80 330.00 1.35 336.60 C 0.99 343.20 0.79 349.80 0.76 356.40 C 0.77 363.00 1.00 369.60 1.24 376.20 C 1.47 382.80 1.96 392.70 2.10 396.00");
+    d: path("M 96.34 19.99C 95.77 26.53 95.78 33.06 94.85 39.60C 93.95 46.20 92.88 52.80 91.65 59.40C 90.46 66.00 89.15 72.60 87.65 79.20C 86.23 85.80 84.66 92.40 82.88 99.00C 81.18 105.60 79.31 112.20 77.20 118.80C 75.15 125.40 72.88 132.00 70.36 138.60C 67.91 145.20 65.16 151.80 62.24 158.40C 59.36 165.00 56.13 171.60 52.90 178.20C 49.69 184.80 46.15 191.40 42.85 198.00C 39.55 204.60 36.06 211.20 33.04 217.80C 29.98 224.40 26.99 231.00 24.53 237.60C 22.01 244.20 19.90 250.80 18.05 257.40C 16.15 264.00 14.67 270.60 13.28 277.20C 11.83 283.80 10.65 290.40 9.54 297.00C 8.40 303.60 7.44 310.20 6.57 316.80C 5.68 323.40 4.95 330.00 4.31 336.60C 3.68 343.20 3.17 349.80 2.79 356.40C 2.43 363.00 2.28 369.60 2.14 376.20C 2.04 382.80 2.08 392.70 2.10 396.00");
   }
-  62.5% {
-    d: path("M 96.08 0.00 C 96.37 3.30 97.27 13.20 97.43 19.80 C 97.50 26.40 97.31 33.00 96.83 39.60 C 96.27 46.20 95.46 52.80 94.38 59.40 C 93.28 66.00 91.98 72.60 90.42 79.20 C 88.90 85.80 87.20 92.40 85.27 99.00 C 83.40 105.60 81.37 112.20 79.11 118.80 C 76.95 125.40 74.59 132.00 72.01 138.60 C 69.53 145.20 66.80 151.80 63.92 158.40 C 61.11 165.00 57.96 171.60 54.84 178.20 C 51.74 184.80 48.29 191.40 45.09 198.00 C 41.84 204.60 38.39 211.20 35.36 217.80 C 32.25 224.40 29.17 231.00 26.57 237.60 C 23.87 244.20 21.53 250.80 19.42 257.40 C 17.22 264.00 15.42 270.60 13.70 277.20 C 11.91 283.80 10.39 290.40 8.97 297.00 C 7.53 303.60 6.32 310.20 5.24 316.80 C 4.20 323.40 3.37 330.00 2.69 336.60 C 2.07 343.20 1.64 349.80 1.38 356.40 C 1.19 363.00 1.24 369.60 1.35 376.20 C 1.49 382.80 1.94 392.70 2.10 396.00");
+  58.3333% {
+    d: path("M 99.59 19.99C 99.10 26.53 99.14 33.06 98.20 39.60C 97.24 46.20 96.08 52.80 94.71 59.40C 93.35 66.00 91.83 72.60 90.09 79.20C 88.39 85.80 86.54 92.40 84.44 99.00C 82.41 105.60 80.21 112.20 77.75 118.80C 75.36 125.40 72.76 132.00 69.92 138.60C 67.16 145.20 64.13 151.80 60.94 158.40C 57.82 165.00 54.37 171.60 50.97 178.20C 47.61 184.80 43.97 191.40 40.59 198.00C 37.25 204.60 33.77 211.20 30.77 217.80C 27.77 224.40 24.87 231.00 22.50 237.60C 20.13 244.20 18.18 250.80 16.49 257.40C 14.77 264.00 13.48 270.60 12.28 277.20C 11.02 283.80 10.02 290.40 9.09 297.00C 8.10 303.60 7.30 310.20 6.55 316.80C 5.77 323.40 5.14 330.00 4.56 336.60C 3.98 343.20 3.50 349.80 3.12 356.40C 2.75 363.00 2.56 369.60 2.38 376.20C 2.19 382.80 2.13 392.70 2.10 396.00");
+  }
+  66.6667% {
+    d: path("M 101.97 19.99C 101.72 26.53 101.97 33.06 101.21 39.60C 100.39 46.20 99.32 52.80 98.00 59.40C 96.65 66.00 95.10 72.60 93.28 79.20C 91.47 85.80 89.46 92.40 87.18 99.00C 84.93 105.60 82.48 112.20 79.75 118.80C 77.07 125.40 74.17 132.00 71.00 138.60C 67.92 145.20 64.56 151.80 61.06 158.40C 57.64 165.00 53.89 171.60 50.23 178.20C 46.62 184.80 42.73 191.40 39.18 198.00C 35.65 204.60 32.02 211.20 28.92 217.80C 25.84 224.40 22.90 231.00 20.52 237.60C 18.17 244.20 16.26 250.80 14.66 257.40C 13.03 264.00 11.86 270.60 10.79 277.20C 9.67 283.80 8.83 290.40 8.05 297.00C 7.23 303.60 6.59 310.20 5.99 316.80C 5.36 323.40 4.85 330.00 4.39 336.60C 3.91 343.20 3.51 349.80 3.19 356.40C 2.85 363.00 2.68 369.60 2.50 376.20C 2.30 382.80 2.16 392.70 2.10 396.00");
   }
   75% {
-    d: path("M 96.08 0.00 C 96.44 3.30 97.60 13.20 97.99 19.80 C 98.31 26.40 98.38 33.00 98.15 39.60 C 97.83 46.20 97.22 52.80 96.32 59.40 C 95.33 66.00 94.09 72.60 92.52 79.20 C 90.92 85.80 89.07 92.40 86.92 99.00 C 84.77 105.60 82.40 112.20 79.75 118.80 C 77.15 125.40 74.33 132.00 71.28 138.60 C 68.33 145.20 65.13 151.80 61.81 158.40 C 58.61 165.00 55.12 171.60 51.71 178.20 C 48.39 184.80 44.81 191.40 41.54 198.00 C 38.32 204.60 34.96 211.20 32.11 217.80 C 29.24 224.40 26.46 231.00 24.21 237.60 C 21.90 244.20 19.98 250.80 18.30 257.40 C 16.53 264.00 15.15 270.60 13.83 277.20 C 12.40 283.80 11.21 290.40 10.05 297.00 C 8.83 303.60 7.78 310.20 6.80 316.80 C 5.79 323.40 4.94 330.00 4.18 336.60 C 3.46 343.20 2.87 349.80 2.44 356.40 C 2.05 363.00 1.91 369.60 1.82 376.20 C 1.79 382.80 2.00 392.70 2.10 396.00");
+    d: path("M 102.84 19.99C 102.94 26.53 103.53 33.06 103.07 39.60C 102.54 46.20 101.74 52.80 100.64 59.40C 99.49 66.00 98.09 72.60 96.38 79.20C 94.64 85.80 92.66 92.40 90.36 99.00C 88.06 105.60 85.52 112.20 82.64 118.80C 79.81 125.40 76.70 132.00 73.31 138.60C 69.98 145.20 66.36 151.80 62.57 158.40C 58.86 165.00 54.82 171.60 50.84 178.20C 46.94 184.80 42.78 191.40 38.93 198.00C 35.16 204.60 31.30 211.20 27.97 217.80C 24.71 224.40 21.61 231.00 19.11 237.60C 16.65 244.20 14.67 250.80 13.03 257.40C 11.39 264.00 10.23 270.60 9.21 277.20C 8.14 283.80 7.40 290.40 6.72 297.00C 6.02 303.60 5.49 310.20 5.04 316.80C 4.54 323.40 4.17 330.00 3.84 336.60C 3.48 343.20 3.18 349.80 2.97 356.40C 2.72 363.00 2.62 369.60 2.48 376.20C 2.31 382.80 2.17 392.70 2.10 396.00");
   }
-  87.5% {
-    d: path("M 96.08 0.00 C 96.39 3.30 97.54 13.20 98.02 19.80 C 98.48 26.40 98.75 33.00 98.76 39.60 C 98.72 46.20 98.42 52.80 97.82 59.40 C 97.13 66.00 96.17 72.60 94.86 79.20 C 93.46 85.80 91.76 92.40 89.70 99.00 C 87.57 105.60 85.14 112.20 82.36 118.80 C 79.56 125.40 76.47 132.00 73.08 138.60 C 69.73 145.20 66.09 151.80 62.30 158.40 C 58.61 165.00 54.61 171.60 50.71 178.20 C 46.92 184.80 42.90 191.40 39.23 198.00 C 35.67 204.60 32.04 211.20 28.98 217.80 C 25.98 224.40 23.15 231.00 20.92 237.60 C 18.71 244.20 16.96 250.80 15.50 257.40 C 14.01 264.00 12.96 270.60 11.98 277.20 C 10.92 283.80 10.10 290.40 9.31 297.00 C 8.44 303.60 7.71 310.20 7.01 316.80 C 6.25 323.40 5.59 330.00 4.97 336.60 C 4.33 343.20 3.77 349.80 3.32 356.40 C 2.86 363.00 2.61 369.60 2.38 376.20 C 2.18 382.80 2.11 392.70 2.10 396.00");
+  83.3333% {
+    d: path("M 101.97 19.99C 102.43 26.53 103.38 33.06 103.29 39.60C 103.13 46.20 102.68 52.80 101.92 59.40C 101.09 66.00 99.99 72.60 98.55 79.20C 97.05 85.80 95.27 92.40 93.14 99.00C 90.96 105.60 88.50 112.20 85.68 118.80C 82.84 125.40 79.69 132.00 76.24 138.60C 72.80 145.20 69.03 151.80 65.07 158.40C 61.15 165.00 56.90 171.60 52.66 178.20C 48.51 184.80 44.08 191.40 39.95 198.00C 35.91 204.60 31.78 211.20 28.20 217.80C 24.68 224.40 21.35 231.00 18.65 237.60C 15.98 244.20 13.83 250.80 12.04 257.40C 10.29 264.00 9.04 270.60 7.95 277.20C 6.87 283.80 6.11 290.40 5.45 297.00C 4.78 303.60 4.31 310.20 3.94 316.80C 3.54 323.40 3.27 330.00 3.06 336.60C 2.81 343.20 2.64 349.80 2.53 356.40C 2.38 363.00 2.38 369.60 2.32 376.20C 2.22 382.80 2.16 392.70 2.10 396.00");
+  }
+  91.6667% {
+    d: path("M 99.59 19.99C 100.32 26.53 101.58 33.06 101.81 39.60C 101.99 46.20 101.89 52.80 101.50 59.40C 101.03 66.00 100.29 72.60 99.21 79.20C 98.05 85.80 96.59 92.40 94.75 99.00C 92.86 105.60 90.63 112.20 88.03 118.80C 85.36 125.40 82.35 132.00 79.00 138.60C 75.62 145.20 71.87 151.80 67.89 158.40C 63.91 165.00 59.56 171.60 55.21 178.20C 50.91 184.80 46.29 191.40 41.98 198.00C 37.70 204.60 33.36 211.20 29.53 217.80C 25.76 224.40 22.19 231.00 19.24 237.60C 16.34 244.20 13.97 250.80 11.97 257.40C 10.03 264.00 8.62 270.60 7.37 277.20C 6.17 283.80 5.30 290.40 4.58 297.00C 3.86 303.60 3.38 310.20 3.01 316.80C 2.62 323.40 2.40 330.00 2.25 336.60C 2.08 343.20 1.99 349.80 1.99 356.40C 1.94 363.00 2.03 369.60 2.08 376.20C 2.07 382.80 2.12 392.70 2.10 396.00");
   }
 }
 
 @keyframes stem-snake-purple {
   0%,
   100% {
-    d: path("M 147.55 0.00 C 147.80 3.79 148.67 15.17 149.38 22.75 C 150.16 30.33 151.22 37.92 151.88 45.50 C 152.56 53.08 153.25 60.67 153.24 68.25 C 153.19 75.83 152.88 83.42 151.54 91.00 C 150.11 98.58 148.03 106.17 144.84 113.75 C 141.53 121.33 137.06 128.92 132.04 136.50 C 126.92 144.08 121.01 151.67 114.53 159.25 C 108.00 166.83 100.65 174.42 93.15 182.00 C 85.68 189.58 77.47 197.17 69.78 204.75 C 62.15 212.33 54.20 219.92 47.32 227.50 C 40.55 235.08 34.08 242.67 28.89 250.25 C 23.80 257.83 19.72 265.42 16.43 273.00 C 13.22 280.58 11.08 288.17 9.28 295.75 C 7.53 303.33 6.44 310.92 5.59 318.50 C 4.75 326.08 4.32 333.67 4.07 341.25 C 3.76 348.83 3.72 356.42 3.80 364.00 C 3.79 371.58 3.97 379.17 4.25 386.75 C 4.45 394.33 4.80 401.92 5.28 409.50 C 5.71 417.08 6.36 424.67 7.07 432.25 C 7.76 439.83 9.17 451.21 9.59 455.00");
+    d: path("M150.21 20.82 C150.25 21.48 148.87 22.13 148.91 22.75 C149.37 30.33 150.05 37.92 150.31 45.50 C150.57 53.08 150.85 60.67 150.45 68.25 C150.06 75.83 149.48 83.42 147.94 91.00 C146.41 98.58 144.33 106.17 141.24 113.75 C138.15 121.33 134.00 128.92 129.40 136.50 C124.80 144.08 119.48 151.67 113.66 159.25 C107.84 166.83 101.22 174.42 94.46 182.00 C87.71 189.58 80.19 197.17 73.13 204.75 C66.06 212.33 58.58 219.92 52.07 227.50 C45.56 235.08 39.24 242.67 34.07 250.25 C28.89 257.83 24.61 265.42 21.01 273.00 C17.41 280.58 14.80 288.17 12.46 295.75 C10.13 303.33 8.44 310.92 6.99 318.50 C5.55 326.08 4.56 333.67 3.79 341.25 C3.02 348.83 2.59 356.42 2.36 364.00 C2.13 371.58 2.17 379.17 2.39 386.75 C2.62 394.33 3.07 401.92 3.71 409.50 C4.35 417.08 5.25 424.67 6.23 432.25 C7.20 439.83 9.03 451.21 9.59 455.00");
   }
-  12.5% {
-    d: path("M 147.55 0.00 C 147.63 3.79 148.06 15.17 148.50 22.75 C 149.05 30.33 149.91 37.92 150.44 45.50 C 151.05 53.08 151.75 60.67 151.82 68.25 C 151.92 75.83 151.85 83.42 150.81 91.00 C 149.74 98.58 148.08 106.17 145.34 113.75 C 142.52 121.33 138.54 128.92 134.01 136.50 C 129.36 144.08 123.88 151.67 117.78 159.25 C 111.58 166.83 104.47 174.42 97.14 182.00 C 89.74 189.58 81.52 197.17 73.72 204.75 C 65.89 212.33 57.66 219.92 50.42 227.50 C 43.23 235.08 36.29 242.67 30.58 250.25 C 24.95 257.83 20.32 265.42 16.48 273.00 C 12.76 280.58 10.14 288.17 7.89 295.75 C 5.75 303.33 4.35 310.92 3.26 318.50 C 2.25 326.08 1.73 333.67 1.46 341.25 C 1.20 348.83 1.28 356.42 1.53 364.00 C 1.74 371.58 2.17 379.17 2.72 386.75 C 3.20 394.33 3.83 401.92 4.57 409.50 C 5.24 417.08 6.09 424.67 6.95 432.25 C 7.74 439.83 9.19 451.21 9.59 455.00");
+  8.3333% {
+    d: path("M 144.96 20.82C 145.09 21.48 143.79 22.13 143.92 22.75C 145.42 30.33 147.19 37.92 148.58 45.50C 149.98 53.08 151.40 60.67 152.13 68.25C 152.83 75.83 153.30 83.42 152.74 91.00C 152.12 98.58 150.86 106.17 148.49 113.75C 146.02 121.33 142.38 128.92 138.16 136.50C 133.82 144.08 128.64 151.67 122.84 159.25C 116.91 166.83 110.06 174.42 102.98 182.00C 95.80 189.58 87.75 197.17 80.10 204.75C 72.36 212.33 64.15 219.92 56.88 227.50C 49.57 235.08 42.44 242.67 36.47 250.25C 30.48 257.83 25.44 265.42 21.11 273.00C 16.83 280.58 13.59 288.17 10.70 295.75C 7.88 303.33 5.78 310.92 4.01 318.50C 2.32 326.08 1.18 333.67 0.32 341.25C -0.45 348.83 -0.83 356.42 -0.91 364.00C -0.95 371.58 -0.68 379.17 -0.17 386.75C 0.36 394.33 1.13 401.92 2.12 409.50C 3.09 417.08 4.31 424.67 5.57 432.25C 6.81 439.83 8.94 451.21 9.59 455.00");
+  }
+  16.6667% {
+    d: path("M 141.12 20.82C 141.21 21.48 139.88 22.13 139.97 22.75C 141.09 30.33 142.53 37.92 143.65 45.50C 144.85 53.08 146.14 60.67 146.80 68.25C 147.50 75.83 148.04 83.42 147.62 91.00C 147.20 98.58 146.20 106.17 144.15 113.75C 142.04 121.33 138.80 128.92 135.03 136.50C 131.16 144.08 126.48 151.67 121.18 159.25C 115.78 166.83 109.44 174.42 102.88 182.00C 96.19 189.58 88.60 197.17 81.38 204.75C 74.04 212.33 66.20 219.92 59.25 227.50C 52.20 235.08 45.29 242.67 39.48 250.25C 33.62 257.83 28.62 265.42 24.31 273.00C 19.99 280.58 16.67 288.17 13.65 295.75C 10.68 303.33 8.39 310.92 6.40 318.50C 4.48 326.08 3.08 333.67 1.97 341.25C 0.94 348.83 0.32 356.42 -0.03 364.00C -0.29 371.58 -0.23 379.17 0.10 386.75C 0.49 394.33 1.13 401.92 2.00 409.50C 2.91 417.08 4.10 424.67 5.39 432.25C 6.65 439.83 8.90 451.21 9.59 455.00");
   }
   25% {
-    d: path("M 147.55 0.00 C 147.55 3.79 147.68 15.17 147.86 22.75 C 148.12 30.33 148.69 37.92 148.93 45.50 C 149.26 53.08 149.72 60.67 149.59 68.25 C 149.56 75.83 149.43 83.42 148.39 91.00 C 147.42 98.58 145.93 106.17 143.45 113.75 C 140.95 121.33 137.37 128.92 133.28 136.50 C 129.13 144.08 124.18 151.67 118.63 159.25 C 112.97 166.83 106.39 174.42 99.56 182.00 C 92.61 189.58 84.79 197.17 77.31 204.75 C 69.73 212.33 61.66 219.92 54.49 227.50 C 47.28 235.08 40.22 242.67 34.31 250.25 C 28.41 257.83 23.44 265.42 19.19 273.00 C 15.02 280.58 11.92 288.17 9.18 295.75 C 6.55 303.33 4.66 310.92 3.11 318.50 C 1.68 326.08 0.80 333.67 0.22 341.25 C -0.29 348.83 -0.39 356.42 -0.25 364.00 C -0.08 371.58 0.37 379.17 1.00 386.75 C 1.61 394.33 2.42 401.92 3.36 409.50 C 4.24 417.08 5.32 424.67 6.40 432.25 C 7.40 439.83 9.12 451.21 9.59 455.00");
+    d: path("M 139.71 20.82C 139.75 21.48 138.37 22.13 138.41 22.75C 138.98 30.33 139.89 37.92 140.51 45.50C 141.26 53.08 142.14 60.67 142.45 68.25C 142.86 75.83 143.17 83.42 142.58 91.00C 142.06 98.58 141.03 106.17 139.02 113.75C 137.01 121.33 133.94 128.92 130.40 136.50C 126.80 144.08 122.43 151.67 117.52 159.25C 112.52 166.83 106.63 174.42 100.51 182.00C 94.29 189.58 87.20 197.17 80.46 204.75C 73.59 212.33 66.21 219.92 59.68 227.50C 53.06 235.08 46.52 242.67 41.04 250.25C 35.48 257.83 30.74 265.42 26.62 273.00C 22.46 280.58 19.26 288.17 16.29 295.75C 13.33 303.33 11.00 310.92 8.95 318.50C 6.92 326.08 5.37 333.67 4.11 341.25C 2.88 348.83 2.06 356.42 1.51 364.00C 1.01 371.58 0.87 379.17 0.97 386.75C 1.15 394.33 1.63 401.92 2.35 409.50C 3.13 417.08 4.21 424.67 5.40 432.25C 6.64 439.83 8.89 451.21 9.59 455.00");
   }
-  37.5% {
-    d: path("M 147.55 0.00 C 147.60 3.79 147.74 15.17 147.83 22.75 C 147.93 30.33 148.26 37.92 148.22 45.50 C 148.24 53.08 148.35 60.67 147.87 68.25 C 147.50 75.83 147.04 83.42 145.72 91.00 C 144.51 98.58 142.84 106.17 140.25 113.75 C 137.74 121.33 134.21 128.92 130.28 136.50 C 126.36 144.08 121.72 151.67 116.56 159.25 C 111.35 166.83 105.28 174.42 98.99 182.00 C 92.61 189.58 85.36 197.17 78.46 204.75 C 71.42 212.33 63.85 219.92 57.14 227.50 C 50.32 235.08 43.58 242.67 37.91 250.25 C 32.15 257.83 27.24 265.42 22.97 273.00 C 18.68 280.58 15.39 288.17 12.39 295.75 C 9.44 303.33 7.18 310.92 5.24 318.50 C 3.38 326.08 2.07 333.67 1.06 341.25 C 0.16 348.83 -0.32 356.42 -0.50 364.00 C -0.61 371.58 -0.38 379.17 0.09 386.75 C 0.61 394.33 1.38 401.92 2.35 409.50 C 3.31 417.08 4.51 424.67 5.76 432.25 C 6.95 439.83 8.99 451.21 9.59 455.00");
+  33.3333% {
+    d: path("M 141.12 20.82C 141.11 21.48 139.68 22.13 139.67 22.75C 139.65 30.33 139.97 37.92 140.00 45.50C 140.16 53.08 140.47 60.67 140.24 68.25C 140.15 75.83 139.99 83.42 138.98 91.00C 138.09 98.58 136.75 106.17 134.49 113.75C 132.29 121.33 129.09 128.92 125.49 136.50C 121.90 144.08 117.62 151.67 112.82 159.25C 108.01 166.83 102.37 174.42 96.52 182.00C 90.63 189.58 83.93 197.17 77.57 204.75C 71.12 212.33 64.17 219.92 58.07 227.50C 51.90 235.08 45.79 242.67 40.74 250.25C 35.57 257.83 31.22 265.42 27.43 273.00C 23.58 280.58 20.64 288.17 17.90 295.75C 15.12 303.33 12.94 310.92 10.97 318.50C 9.00 326.08 7.46 333.67 6.16 341.25C 4.87 348.83 3.95 356.42 3.27 364.00C 2.63 371.58 2.32 379.17 2.24 386.75C 2.22 394.33 2.52 401.92 3.06 409.50C 3.66 417.08 4.59 424.67 5.65 432.25C 6.78 439.83 8.91 451.21 9.59 455.00");
+  }
+  41.6667% {
+    d: path("M 144.96 20.82C 144.91 21.48 143.45 22.13 143.41 22.75C 142.93 30.33 142.75 37.92 142.24 45.50C 141.85 53.08 141.59 60.67 140.77 68.25C 140.09 75.83 139.35 83.42 137.78 91.00C 136.35 98.58 134.50 106.17 131.76 113.75C 129.14 121.33 125.56 128.92 121.63 136.50C 117.78 144.08 113.29 151.67 108.35 159.25C 103.45 166.83 97.80 174.42 91.98 182.00C 86.21 189.58 79.63 197.17 73.49 204.75C 67.29 212.33 60.63 219.92 54.88 227.50C 49.04 235.08 43.31 242.67 38.65 250.25C 33.88 257.83 29.91 265.42 26.52 273.00C 23.05 280.58 20.45 288.17 18.05 295.75C 15.58 303.33 13.67 310.92 11.93 318.50C 10.15 326.08 8.78 333.67 7.58 341.25C 6.36 348.83 5.47 356.42 4.78 364.00C 4.11 371.58 3.72 379.17 3.55 386.75C 3.41 394.33 3.55 401.92 3.94 409.50C 4.39 417.08 5.16 424.67 6.06 432.25C 7.03 439.83 8.96 451.21 9.59 455.00");
   }
   50% {
-    d: path("M 147.55 0.00 C 147.76 3.79 148.23 15.17 148.44 22.75 C 148.58 30.33 148.88 37.92 148.74 45.50 C 148.58 53.08 148.45 60.67 147.66 68.25 C 146.93 75.83 146.08 83.42 144.34 91.00 C 142.71 98.58 140.63 106.17 137.64 113.75 C 134.77 121.33 130.94 128.92 126.76 136.50 C 122.68 144.08 117.95 151.67 112.79 159.25 C 107.68 166.83 101.79 174.42 95.77 182.00 C 89.74 189.58 82.91 197.17 76.48 204.75 C 69.97 212.33 62.96 219.92 56.82 227.50 C 50.57 235.08 44.40 242.67 39.25 250.25 C 33.98 257.83 29.50 265.42 25.59 273.00 C 21.60 280.58 18.52 288.17 15.64 295.75 C 12.73 303.33 10.44 310.92 8.39 318.50 C 6.35 326.08 4.80 333.67 3.51 341.25 C 2.28 348.83 1.46 356.42 0.92 364.00 C 0.47 371.58 0.37 379.17 0.53 386.75 C 0.79 394.33 1.34 401.92 2.14 409.50 C 2.99 417.08 4.14 424.67 5.39 432.25 C 6.64 439.83 8.89 451.21 9.59 455.00");
+    d: path("M 150.21 20.82C 150.15 21.48 148.67 22.13 148.62 22.75C 147.93 30.33 147.48 37.92 146.65 45.50C 145.88 53.08 145.18 60.67 143.89 68.25C 142.70 75.83 141.43 83.42 139.30 91.00C 137.31 98.58 134.88 106.17 131.58 113.75C 128.40 121.33 124.29 128.92 119.86 136.50C 115.54 144.08 110.62 151.67 105.30 159.25C 100.07 166.83 94.13 174.42 88.12 182.00C 82.17 189.58 75.50 197.17 69.32 204.75C 63.14 212.33 56.55 219.92 50.91 227.50C 45.25 235.08 39.74 242.67 35.33 250.25C 30.84 257.83 27.19 265.42 24.13 273.00C 21.00 280.58 18.76 288.17 16.71 295.75C 14.57 303.33 12.99 310.92 11.57 318.50C 10.07 326.08 8.95 333.67 7.98 341.25C 6.95 348.83 6.22 356.42 5.65 364.00C 5.05 371.58 4.70 379.17 4.53 386.75C 4.38 394.33 4.46 401.92 4.76 409.50C 5.10 417.08 5.74 424.67 6.51 432.25C 7.33 439.83 9.04 451.21 9.59 455.00");
   }
-  62.5% {
-    d: path("M 147.55 0.00 C 147.93 3.79 148.84 15.17 149.32 22.75 C 149.69 30.33 150.19 37.92 150.18 45.50 C 150.09 53.08 149.95 60.67 149.08 68.25 C 148.20 75.83 147.11 83.42 145.07 91.00 C 143.08 98.58 140.58 106.17 137.14 113.75 C 133.78 121.33 129.46 128.92 124.79 136.50 C 120.24 144.08 115.08 151.67 109.54 159.25 C 104.10 166.83 97.97 174.42 91.78 182.00 C 85.68 189.58 78.86 197.17 72.54 204.75 C 66.23 212.33 59.50 219.92 53.72 227.50 C 47.89 235.08 42.19 242.67 37.56 250.25 C 32.83 257.83 28.90 265.42 25.54 273.00 C 22.06 280.58 19.46 288.17 17.03 295.75 C 14.51 303.33 12.53 310.92 10.72 318.50 C 8.85 326.08 7.39 333.67 6.12 341.25 C 4.84 348.83 3.90 356.42 3.19 364.00 C 2.52 371.58 2.17 379.17 2.06 386.75 C 2.04 394.33 2.31 401.92 2.85 409.50 C 3.46 417.08 4.41 424.67 5.51 432.25 C 6.66 439.83 8.87 451.21 9.59 455.00");
+  58.3333% {
+    d: path("M 155.46 20.82C 155.41 21.48 153.95 22.13 153.90 22.75C 153.32 30.33 152.91 37.92 152.04 45.50C 151.16 53.08 150.30 60.67 148.77 68.25C 147.29 75.83 145.66 83.42 143.14 91.00C 140.70 98.58 137.80 106.17 133.98 113.75C 130.28 121.33 125.62 128.92 120.64 136.50C 115.78 144.08 110.32 151.67 104.49 159.25C 98.77 166.83 92.36 174.42 85.95 182.00C 79.62 189.58 72.62 197.17 66.16 204.75C 59.76 212.33 53.01 219.92 47.26 227.50C 41.55 235.08 36.04 242.67 31.67 250.25C 27.29 257.83 23.78 265.42 20.91 273.00C 17.98 280.58 16.02 288.17 14.22 295.75C 12.38 303.33 11.10 310.92 9.97 318.50C 8.78 326.08 7.94 333.67 7.26 341.25C 6.49 348.83 6.00 356.42 5.63 364.00C 5.20 371.58 5.00 379.17 4.94 386.75C 4.87 394.33 5.01 401.92 5.30 409.50C 5.61 417.08 6.18 424.67 6.88 432.25C 7.59 439.83 9.11 451.21 9.59 455.00");
+  }
+  66.6667% {
+    d: path("M 159.30 20.82C 159.29 21.48 157.86 22.13 157.85 22.75C 157.65 30.33 157.57 37.92 156.97 45.50C 156.29 53.08 155.56 60.67 154.10 68.25C 152.62 75.83 150.92 83.42 148.26 91.00C 145.62 98.58 142.46 106.17 138.33 113.75C 134.26 121.33 129.20 128.92 123.77 136.50C 118.44 144.08 112.48 151.67 106.14 159.25C 99.90 166.83 92.98 174.42 86.06 182.00C 79.25 189.58 71.76 197.17 64.88 204.75C 58.08 212.33 50.96 219.92 44.91 227.50C 38.92 235.08 33.19 242.67 28.66 250.25C 24.16 257.83 20.58 265.42 17.71 273.00C 14.83 280.58 12.93 288.17 11.27 295.75C 9.58 303.33 8.49 310.92 7.58 318.50C 6.62 326.08 6.04 333.67 5.61 341.25C 5.10 348.83 4.86 356.42 4.73 364.00C 4.55 371.58 4.55 379.17 4.68 386.75C 4.77 394.33 5.01 401.92 5.42 409.50C 5.79 417.08 6.40 424.67 7.09 432.25C 7.75 439.83 9.16 451.21 9.59 455.00");
   }
   75% {
-    d: path("M 147.55 0.00 C 148.01 3.79 149.22 15.17 149.96 22.75 C 150.62 30.33 151.41 37.92 151.69 45.50 C 151.88 53.08 151.98 60.67 151.31 68.25 C 150.56 75.83 149.53 83.42 147.49 91.00 C 145.40 98.58 142.73 106.17 139.03 113.75 C 135.35 121.33 130.63 128.92 125.52 136.50 C 120.47 144.08 114.78 151.67 108.69 159.25 C 102.71 166.83 96.05 174.42 89.36 182.00 C 82.81 189.58 75.59 197.17 68.95 204.75 C 62.39 212.33 55.50 219.92 49.65 227.50 C 43.84 235.08 38.26 242.67 33.83 250.25 C 29.37 257.83 25.78 265.42 22.83 273.00 C 19.80 280.58 17.68 288.17 15.74 295.75 C 13.71 303.33 12.22 310.92 10.87 318.50 C 9.42 326.08 8.32 333.67 7.36 341.25 C 6.33 348.83 5.57 356.42 4.97 364.00 C 4.34 371.58 3.97 379.17 3.78 386.75 C 3.63 394.33 3.72 401.92 4.06 409.50 C 4.46 417.08 5.18 424.67 6.06 432.25 C 7.00 439.83 8.94 451.21 9.59 455.00");
+    d: path("M 160.71 20.82C 160.75 21.48 159.37 22.13 159.41 22.75C 159.76 30.33 160.21 37.92 160.11 45.50C 159.88 53.08 159.56 60.67 158.45 68.25C 157.26 75.83 155.79 83.42 153.30 91.00C 150.76 98.58 147.63 106.17 143.46 113.75C 139.29 121.33 134.06 128.92 128.40 136.50C 122.80 144.08 116.53 151.67 109.80 159.25C 103.16 166.83 95.81 174.42 88.41 182.00C 81.13 189.58 73.18 197.17 65.80 204.75C 58.53 212.33 50.95 219.92 44.46 227.50C 38.06 235.08 31.96 242.67 27.10 250.25C 22.30 257.83 18.48 265.42 15.40 273.00C 12.36 280.58 10.34 288.17 8.63 295.75C 6.93 303.33 5.88 310.92 5.03 318.50C 4.18 326.08 3.75 333.67 3.47 341.25C 3.16 348.83 3.12 356.42 3.21 364.00C 3.25 371.58 3.47 379.17 3.81 386.75C 4.09 394.33 4.51 401.92 5.07 409.50C 5.57 417.08 6.29 424.67 7.06 432.25C 7.76 439.83 9.17 451.21 9.59 455.00");
   }
-  87.5% {
-    d: path("M 147.55 0.00 C 147.96 3.79 149.16 15.17 149.99 22.75 C 150.81 30.33 151.84 37.92 152.40 45.50 C 152.90 53.08 153.35 60.67 153.03 68.25 C 152.62 75.83 151.92 83.42 150.16 91.00 C 148.31 98.58 145.82 106.17 142.23 113.75 C 138.56 121.33 133.79 128.92 128.52 136.50 C 123.24 144.08 117.24 151.67 110.76 159.25 C 104.33 166.83 97.16 174.42 89.93 182.00 C 82.81 189.58 75.02 197.17 67.80 204.75 C 60.70 212.33 53.31 219.92 47.00 227.50 C 40.80 235.08 34.90 242.67 30.23 250.25 C 25.63 257.83 21.98 265.42 19.05 273.00 C 16.14 280.58 14.21 288.17 12.53 295.75 C 10.82 303.33 9.70 310.92 8.74 318.50 C 7.72 326.08 7.05 333.67 6.52 341.25 C 5.88 348.83 5.50 356.42 5.22 364.00 C 4.87 371.58 4.72 379.17 4.69 386.75 C 4.63 394.33 4.76 401.92 5.07 409.50 C 5.39 417.08 5.99 424.67 6.70 432.25 C 7.45 439.83 9.07 451.21 9.59 455.00");
+  83.3333% {
+    d: path("M 159.30 20.82C 159.39 21.48 158.06 22.13 158.15 22.75C 159.09 30.33 160.13 37.92 160.62 45.50C 160.98 53.08 161.23 60.67 160.66 68.25C 159.97 75.83 158.97 83.42 156.90 91.00C 154.73 98.58 151.91 106.17 147.99 113.75C 144.01 121.33 138.91 128.92 133.31 136.50C 127.70 144.08 121.34 151.67 114.50 159.25C 107.67 166.83 100.09 174.42 92.38 182.00C 84.77 189.58 76.47 197.17 68.69 204.75C 61.00 212.33 52.99 219.92 46.05 227.50C 39.22 235.08 32.69 242.67 27.40 250.25C 22.21 257.83 18.02 265.42 14.59 273.00C 11.24 280.58 8.96 288.17 7.02 295.75C 5.14 303.33 3.94 310.92 3.01 318.50C 2.10 326.08 1.66 333.67 1.42 341.25C 1.17 348.83 1.23 356.42 1.47 364.00C 1.63 371.58 2.04 379.17 2.54 386.75C 3.00 394.33 3.62 401.92 4.36 409.50C 5.04 417.08 5.91 424.67 6.79 432.25C 7.62 439.83 9.15 451.21 9.59 455.00");
+  }
+  91.6667% {
+    d: path("M 155.46 20.82C 155.59 21.48 154.29 22.13 154.41 22.75C 155.81 30.33 157.35 37.92 158.38 45.50C 159.29 53.08 160.11 60.67 160.13 68.25C 160.03 75.83 159.61 83.42 158.10 91.00C 156.47 98.58 154.16 106.17 150.73 113.75C 147.16 121.33 142.44 128.92 137.17 136.50C 131.82 144.08 125.67 151.67 118.96 159.25C 112.23 166.83 104.66 174.42 96.93 182.00C 89.21 189.58 80.76 197.17 72.77 204.75C 64.83 212.33 56.53 219.92 49.26 227.50C 42.08 235.08 35.17 242.67 29.49 250.25C 23.91 257.83 19.31 265.42 15.50 273.00C 11.78 280.58 9.14 288.17 6.87 295.75C 4.68 303.33 3.21 310.92 2.05 318.50C 0.95 326.08 0.34 333.67 -0.00 341.25C -0.32 348.83 -0.28 356.42 -0.06 364.00C 0.16 371.58 0.64 379.17 1.24 386.75C 1.84 394.33 2.59 401.92 3.48 409.50C 4.31 417.08 5.35 424.67 6.41 432.25C 7.37 439.83 9.11 451.21 9.59 455.00");
   }
 }
+
+/* --- the circle rides the tail ---------------------------------------------
+   THE TAIL LEADS. The circle is not a thing the tail is attached to; it is a
+   thing the tail carries. Two tracks do it, and both are generated from the same
+   poses as the tail itself rather than authored by hand:
+
+     head-follow-*  the TRAVEL. The tail's tip is free (see the taper note above)
+                    and swings; this hands the circle that exact swing, frame for
+                    frame. The keyframes are the tip's own x offset, converted out
+                    of stem user units into a percentage of the head's own width,
+                    because that is what a translate on the head resolves against:
+                      green  (51.4% stem / 101 units) / 39.2% head * 100 = 1.29827
+                      purple (100%  stem / 166 units) / 49.2% head * 100 = 1.22437
+                    Change a stem's or a head's width in the layout above and
+                    these factors change with it.
+     head-lean-*    the TILT, so the ball turns with the slope it is riding rather
+                    than being dragged along flat. Read off the same poses: the
+                    mean sideways offset over the top fifth, scaled so the hardest
+                    pose reaches 1.6deg. It is a rotation about the joint (50% 50%
+                    -- the centre, which is where the tip is), so it can tilt the
+                    ball without moving the point the tail ends at.
+
+   Travel rides `transform`, tilt rides `rotate`, the shared rise rides
+   `translate` and the bloom rides `scale`: four separate properties, so all four
+   compose instead of overwriting.
+
+   Both tracks run on their own tail's clock -- green 12s/-4s, purple 14s/-6s,
+   the snake's period and delay exactly. Off by any amount and the circle is
+   riding a pose its tail is not in, which is the one way left for the two to come
+   apart. The head and .subs carry identical tracks, so the ball, the puffs and
+   the labels travel as one piece.
+-------------------------------------------------------------------------- */
+@keyframes head-follow-green {
+  0%,   100%  { transform: translateX(0.000%); }
+  8.3333%     { transform: translateX(-4.219%); }
+  16.6667%    { transform: translateX(-7.308%); }
+  25%         { transform: translateX(-8.439%); }
+  33.3333%    { transform: translateX(-7.308%); }
+  41.6667%    { transform: translateX(-4.219%); }
+  50%         { transform: translateX(0.000%); }
+  58.3333%    { transform: translateX(4.219%); }
+  66.6667%    { transform: translateX(7.308%); }
+  75%         { transform: translateX(8.439%); }
+  83.3333%    { transform: translateX(7.308%); }
+  91.6667%    { transform: translateX(4.219%); }
+}
+
+@keyframes head-follow-purple {
+  0%,   100%  { transform: translateX(0.000%); }
+  8.3333%     { transform: translateX(-6.428%); }
+  16.6667%    { transform: translateX(-11.134%); }
+  25%         { transform: translateX(-12.856%); }
+  33.3333%    { transform: translateX(-11.134%); }
+  41.6667%    { transform: translateX(-6.428%); }
+  50%         { transform: translateX(0.000%); }
+  58.3333%    { transform: translateX(6.428%); }
+  66.6667%    { transform: translateX(11.134%); }
+  75%         { transform: translateX(12.856%); }
+  83.3333%    { transform: translateX(11.134%); }
+  91.6667%    { transform: translateX(6.428%); }
+}
+
+@keyframes head-lean {
+  0%,   100%  { rotate: 0.00deg; }
+  8.3333%     { rotate: 0.26deg; }
+  16.6667%    { rotate: -0.57deg; }
+  25%         { rotate: -1.25deg; }
+  33.3333%    { rotate: -1.60deg; }
+  41.6667%    { rotate: -1.52deg; }
+  50%         { rotate: -1.03deg; }
+  58.3333%    { rotate: -0.26deg; }
+  66.6667%    { rotate: 0.57deg; }
+  75%         { rotate: 1.25deg; }
+  83.3333%    { rotate: 1.60deg; }
+  91.6667%    { rotate: 1.52deg; }
+}
+
+
+/* Purple's own lean: its tail is a different family from green's (a standing
+   bow that peaks high on the stem, where the stroke is still opaque), so the
+   two can no longer share one set of angles. Read off the mean sideways offset
+   over the TOP FIFTH of each of its twelve poses, scaled so the hardest bend
+   reaches 1.6deg. 0% is the straight tail, hence no lean -- that stop is the
+   resume point (see the resume contract). Regenerate with the snake above. */
+@keyframes head-lean-purple {
+  0%,   100%  { rotate: 0.00deg; }
+  8.3333%     { rotate: 0.26deg; }
+  16.6667%    { rotate: -0.57deg; }
+  25%         { rotate: -1.25deg; }
+  33.3333%    { rotate: -1.60deg; }
+  41.6667%    { rotate: -1.52deg; }
+  50%         { rotate: -1.03deg; }
+  58.3333%    { rotate: -0.26deg; }
+  66.6667%    { rotate: 0.57deg; }
+  75%         { rotate: 1.25deg; }
+  83.3333%    { rotate: 1.60deg; }
+  91.6667%    { rotate: 1.52deg; }
+}
+
+
 
 /* Secondary drift: a small orbit on the head alone, so it is not perfectly
    rigid on its stem. Kept well under the rise amplitude -- it seasons the
@@ -937,14 +1134,6 @@ body {
 /* Runs on the standalone `translate` property, not `transform`: the bloom-time
    shrink (.is-blooming below) owns `transform`, and the two must not overwrite
    each other. Same motion as before. */
-@keyframes float-purple {
-  0%   { translate: 0 0; }
-  31%  { translate: -0.7% 2.2%; }
-  58%  { translate: 0.5% 0.4%; }
-  82%  { translate: -0.35% -1.7%; }
-  100% { translate: 0 0; }
-}
-
 /* Bloom: accelerate out of full bloom, settle into the closed pose, ease open
    again. Easing only at the turning points -- easing every stop would make the
    head hesitate mid-breath, which is exactly the pulsing this must avoid. */
@@ -1004,41 +1193,44 @@ body {
    to flip it for state 2. */
 .app { --puff-anim: paused; }
 .app.subs-live { --puff-anim: running; }
-/* State 3: the drilled plant is .is-centered. Keep its puffs gently alive (drift +
-   sway) so the centred dandelion never looks frozen. This overrides the paused
-   default for that subtree only, via inheritance. The clickable-cue ring spin is
-   NOT reintroduced -- its rule is scoped to :not(.is-centered), so the centred
-   plant breathes and sways but never spins. */
-.app .branch.is-centered { --puff-anim: running; }
-
-/* Accessibility: with reduced motion requested, hold the centred plant still too. */
-@media (prefers-reduced-motion: reduce) {
-  .app .branch.is-centered { --puff-anim: paused; }
-}
 
 .sub {
   transform-box: fill-box;
   transform-origin: center;
   animation: sub-drift 11s ease-in-out infinite,
-             sub-wave 8.5s ease-in-out infinite;
+             sub-wave 8.5s linear infinite;
   animation-play-state: var(--puff-anim, running);
 }
 
-/* duration / delay lists: [drift, wave]. The wave periods are deliberately
-   coprime-ish with the drift periods so the sum of the two never lands back on
-   the same beat, and every puff waves out of step with its neighbours.
-   --breath-dur is the third period (the scale-in/out on the <use> below); it is
-   picked the same way, so no two puffs breathe together for long. */
-.sub--g1 { animation-duration: 10.5s, 8.2s;  animation-delay: -1.2s, -0.6s; --puff-phase: -0.6s; --breath-dur: 11.3s; }
-.sub--g2 { animation-duration: 13s,   9.7s;  animation-delay: -5.6s, -3.9s; --puff-phase: -3.9s; --breath-dur: 9.6s;  }
-.sub--g3 { animation-duration: 11.5s, 7.4s;  animation-delay: -8.1s, -2.2s; --puff-phase: -2.2s; --breath-dur: 12.4s; }
-.sub--g4 { animation-duration: 14.5s, 10.3s; animation-delay: -3.4s, -6.5s; --puff-phase: -6.5s; --breath-dur: 10.1s; }
+/* duration / delay lists: [drift, wave].
 
-.sub--p1 { animation-duration: 12s,   9.1s;  animation-delay: -6.7s, -1.8s; --puff-phase: -1.8s; --breath-dur: 10.8s; }
-.sub--p2 { animation-duration: 14s,   7.8s;  animation-delay: -2.1s, -5.1s; --puff-phase: -5.1s; --breath-dur: 12.9s; }
-.sub--p3 { animation-duration: 10s,   10.6s; animation-delay: -9.3s, -7.7s; --puff-phase: -7.7s; --breath-dur: 9.3s;  }
-.sub--p4 { animation-duration: 13.5s, 8.9s;  animation-delay: -4.8s, -4.3s; --puff-phase: -4.3s; --breath-dur: 11.6s; }
-.sub--p5 { animation-duration: 11.8s, 9.4s;  animation-delay: -7.9s, -2.9s; --puff-phase: -2.9s; --breath-dur: 13.4s; }
+   DRIFT stays deliberately mismatched -- its periods are coprime-ish with each
+   other and with --breath-dur, so no two puffs float or breathe together for long.
+
+   WAVE is the opposite, and on purpose: a stadium wave only reads as one wave if
+   every puff shares ONE period, so the lead between neighbours stays fixed instead
+   of sliding. Each branch's puffs run the same wave period and are staggered by
+   period / count, then ordered by their position ALONG THE ARC (not by slot
+   number) -- green g3 -> g1 -> g2 -> g4, purple p4 -> p1 -> p2 -> p3 -> p5, both
+   left to right. The crest reaches each puff one lag after the last, so they wave
+   one after another rather than all at once. A bigger negative delay is further
+   ahead in the cycle, which is why the leftmost puff carries the largest one.
+
+   The two branches run unrelated periods (9s / 10s), so the two waves stay
+   independent of each other rather than beating in unison.
+
+   --breath-dur is the scale-in/out on the <use> below, left varied per the drift
+   rule above. */
+.sub--g3 { animation-duration: 11.5s, 9s;   animation-delay: -8.1s, -6.75s; --puff-phase: -2.2s; --breath-dur: 12.4s; }
+.sub--g1 { animation-duration: 10.5s, 9s;   animation-delay: -1.2s, -4.5s;  --puff-phase: -0.6s; --breath-dur: 11.3s; }
+.sub--g2 { animation-duration: 13s,   9s;   animation-delay: -5.6s, -2.25s; --puff-phase: -3.9s; --breath-dur: 9.6s;  }
+.sub--g4 { animation-duration: 14.5s, 9s;   animation-delay: -3.4s,  0s;    --puff-phase: -6.5s; --breath-dur: 10.1s; }
+
+.sub--p4 { animation-duration: 13.5s, 10s;  animation-delay: -4.8s, -8s;   --puff-phase: -4.3s; --breath-dur: 11.6s; }
+.sub--p1 { animation-duration: 12s,   10s;  animation-delay: -6.7s, -6s;   --puff-phase: -1.8s; --breath-dur: 10.8s; }
+.sub--p2 { animation-duration: 14s,   10s;  animation-delay: -2.1s, -4s;   --puff-phase: -5.1s; --breath-dur: 12.9s; }
+.sub--p3 { animation-duration: 10s,   10s;  animation-delay: -9.3s, -2s;   --puff-phase: -7.7s; --breath-dur: 9.3s;  }
+.sub--p5 { animation-duration: 11.8s, 10s;  animation-delay: -7.9s,  0s;   --puff-phase: -2.9s; --breath-dur: 13.4s; }
 
 /* Float + pulse + sway in one track, so the three stay in step per sub.
    Percentages resolve against each sub's own box (transform-box: fill-box), so
@@ -1052,23 +1244,23 @@ body {
     animation-timing-function: ease-in-out;
   }
   17% {
-    transform: translate(3.1%, -4.4%) scale(1.022) rotate(1.4deg);
+    transform: translate(1.08%, -1.54%) scale(1.008) rotate(0.49deg);
     animation-timing-function: ease-in-out;
   }
   34% {
-    transform: translate(4.4%, -6.2%) scale(1.042) rotate(2.2deg);
+    transform: translate(1.54%, -2.17%) scale(1.015) rotate(0.77deg);
     animation-timing-function: ease-in-out;
   }
   52% {
-    transform: translate(-1.2%, -0.8%) scale(1.004) rotate(0.2deg);
+    transform: translate(-0.42%, -0.28%) scale(1.001) rotate(0.07deg);
     animation-timing-function: ease-in-out;
   }
   68% {
-    transform: translate(-3.6%, 2.7%) scale(0.972) rotate(-1.3deg);
+    transform: translate(-1.26%, 0.94%) scale(0.990) rotate(-0.45deg);
     animation-timing-function: ease-in-out;
   }
   85% {
-    transform: translate(1.9%, 4.6%) scale(1.016) rotate(0.8deg);
+    transform: translate(0.66%, 1.61%) scale(1.006) rotate(0.28deg);
     animation-timing-function: ease-in-out;
   }
   100% {
@@ -1089,7 +1281,7 @@ body {
 
    --puff-phase is the same per-sub offset the rings use, so a puff's breath, its
    ripple and its shimmer all belong to one clock instead of three. */
-.branch:not(.is-centered) .sub use {
+.branch .sub use {
   transform-box: fill-box;
   transform-origin: center;
   animation: sub-breathe var(--breath-dur, 10.5s) ease-in-out infinite;
@@ -1106,7 +1298,7 @@ body {
    (not inside the <use>), so it never spins -- only the rings do. */
 @keyframes ring-spin { to { rotate: 1turn; } }
 
-.app.subs-live .branch:not(.is-centered) .sub use {
+.app.subs-live .branch .sub use {
   animation: sub-breathe var(--breath-dur, 10.5s) ease-in-out infinite,
              ring-spin 20s linear infinite;
   animation-delay: var(--puff-phase, 0s), 0s;
@@ -1114,25 +1306,64 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app.subs-live .branch:not(.is-centered) .sub use { animation: none; }
+  .app.subs-live .branch .sub use { animation: none; }
 }
 
 /* ~2.8% peak to peak -- enough to read as breathing at a glance, small enough
    that the puff never looks like it is being poked. */
 @keyframes sub-breathe {
-  0%   { scale: 0.992; }
-  50%  { scale: 1.020; }
-  100% { scale: 0.992; }
+  0%   { scale: 1; }
+  28%  { scale: 0.992; }
+  64%  { scale: 1.020; }
+  100% { scale: 1; }
 }
 
 /* The wave: a slow pendulum on `rotate`, with a small lateral `translate` that
    trails a quarter-period behind it, the way a seed head lags the gust that
    moves it. Only three stops, all eased -- that is a pure sine sway with no
    turning point to snag on. */
+/* The water wave. A puff rides a passing swell: it lifts to a crest, sinks to a
+   trough, and TILTS with the slope of the water -- the tilt is a quarter cycle
+   out of phase with the height, so the puff leans hardest as it crosses the
+   midline and sits level at the crest and the trough, the way a float does.
+
+   Eight stops sample one sine per lap, with `linear` between them (see .sub) --
+   easing each stop instead would stall the puff eight times a lap and kill the
+   glide. Height rides `translate`, tilt rides `rotate`; both are individual
+   properties, so sub-drift keeps `transform` and the reveal keeps `scale` and
+   none of the three overwrite each other.
+
+   Amplitude is in the puff's OWN box (transform-box: fill-box), so one keyframe
+   set drives green and purple at their different sizes, and it is sized off the
+   NEIGHBOUR CLEARANCE rather than picked by eye. Green is the tight pair: its
+   puffs sit 53.4 units apart (head = 100) and each is 31.4 wide across the rings
+   at the drift's peak scale. Two neighbours swinging into each other spend 2 x
+   bob of what is left, plus 2 x whatever the drift adds. At 12% (a 5.7-unit bob)
+   against the drift below, that leaves 7.9 units of air at the worst instant of
+   the two combined; purple is further apart and clears by 12.3. Recompute this
+   budget before raising either amplitude.
+
+   THE RATIO MATTERS AS MUCH AS THE SIZE. sub-drift is deliberately per-puff
+   random -- unrelated periods, unrelated delays -- and it used to reach as far as
+   this wave did, which is exactly why the ordered swell did not read: every puff
+   was wandering by as much as the wave was lifting it, so the sequence looked
+   like noise. The drift is now scaled to about a third (1.3 units of reach against
+   this wave's 5.7), so it survives as texture underneath while the wave is the
+   motion the eye follows in order. Keep the wave several times the drift.
+
+   (The soft outer glow is a radial fade to 0.05 alpha and is twice the ring
+   radius -- neighbouring halos have always hazed into each other, and that is not
+   what this budget is about.) */
 @keyframes sub-wave {
-  0%   { rotate: -2.2deg; translate: -1.4% 0.5%; }
-  50%  { rotate:  2.2deg; translate:  1.4% -0.5%; }
-  100% { rotate: -2.2deg; translate: -1.4% 0.5%; }
+  0%      { translate: 0   0.00%; rotate:  6.00deg; }
+  12.5%   { translate: 0  -8.49%; rotate:  4.24deg; }
+  25%     { translate: 0 -12.00%; rotate:  0.00deg; }
+  37.5%   { translate: 0  -8.49%; rotate: -4.24deg; }
+  50%     { translate: 0   0.00%; rotate: -6.00deg; }
+  62.5%   { translate: 0   8.49%; rotate: -4.24deg; }
+  75%     { translate: 0  12.00%; rotate:  0.00deg; }
+  87.5%   { translate: 0   8.49%; rotate:  4.24deg; }
+  100%    { translate: 0   0.00%; rotate:  6.00deg; }
 }
 
 /* --- The rings inside a puff ----------------------------------------------
@@ -1299,90 +1530,34 @@ body {
   container-type: size;
   /* Fades with the dandelions when .is-faded is applied; the inner bubble
      animations are untouched, the layer as a whole just eases to transparent. */
-  transition: opacity 0.8s ease-in-out;
+  transition: opacity 0.8s ease-in-out, filter 0.6s ease;
 }
 
-/* --- 2nd-state (bloom) bubble field ---------------------------------------
-   A second, sparser field (bubbles.js / bubbles-purple.js build one per colour)
-   that belongs to the BLOOMED view only. It is hidden in state 1, eases in when
-   labels.js lights it as the bloom settles, and eases back out on the drill
-   (state 3) and the return to state 1. The whole LAYER is gated here; the inner
-   drift on each bubble is untouched, so once lit the field breathes exactly like
-   the ambient one. It deliberately carries neither .bubbles--green nor
-   .bubbles--purple, so the state-1 fade-out (.is-faded) never reaches it. */
-.bubbles--phase2 {
-  opacity: 0; /* hidden until the bloom lights it */
-}
-.bubbles--phase2.is-lit {
-  opacity: 1;
-}
+/* Collision response: the bubble eases out from wherever the contact caught it.
+   This animation is !important because it has to replace the slot's own cycle --
+   which is exactly why bubbles.js hands over --c-opacity / --c-transform first.
+   A keyframe set with no `from` starts at the element's BASE style, and a slot
+   is `opacity: 0` at rest with no transform, so without them the fade began
+   already invisible and back at its untranslated spot: the bubble blinked out
+   on contact rather than fading. Restating them here as the base style, and as
+   the 0% of the fade, pins the start to the live pose.
 
-/* --- 3rd-state (drill) bubble field ---------------------------------------
-   The colour-matched halo that spawns around the CENTRED dandelion once it has
-   grown in (bubbles.js / bubbles-purple.js each build one and light it on the
-   `dandelion:grown` event only when their own colour is the drilled plant). Same
-   layer gate as phase 2: hidden until lit, then the 0.8s opacity transition eases
-   it in around the plant while each bubble drifts up on its own phase. */
-.bubbles--phase3 {
-  opacity: 0;
-}
-.bubbles--phase3.is-lit {
-  opacity: 1;
-}
+   The shrink rides `scale`, not `transform`, so it composes with the frozen
+   matrix above instead of overwriting it -- the bubble contracts in place.
 
-/* --- Motif bubbles (state 2, matching the reference) ----------------------
-   The bloom-time field renders each bubble as a small copy of the dandelion
-   puff (the same #sub-*-motif the sub-branches use) at a FIXED authored spot --
-   no fade cycle, no migration -- so the arrangement reads exactly as placed.
-   --puff-anim is pinned to paused for this field only, so the little puffs hold
-   still (the reference is a static composition) and thousands of ring dots are
-   not animated. */
-.bubbles--motif {
-  --puff-anim: paused;
-}
-/* In the bloomed view the puff-motif field IS the bubble field (as in the
-   reference), so the ambient state-1 dots step aside while it is lit -- they
-   ease back in on the return to state 1. */
-.app:has(.bubbles--motif.is-lit) .bubbles--green,
-.app:has(.bubbles--motif.is-lit) .bubbles--purple {
-  opacity: 0;
-}
-.bubbles--motif .bubble-slot {
-  opacity: 1;
-  animation: none;
-}
-
-/* State-2 motif bubbles use the same short pre-fade movement and grouped cycle
-   as the first-state bubbles. Their authored positions remain the anchors, so
-   the movement stays within the clear space around each bubble. */
-.bubbles--motif .bubble-motif-slot {
-  animation-name: bubble-drift;
-  animation-duration: var(--ddur, 14s);
-  animation-delay: var(--ddelay, 0s);
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-}
-
-/* Collision response only: it does not alter the regular bubble cycle. */
+   Duration comes from JS (--c-dur) so the fade and the respawn timer that waits
+   for it are one number, not two that can drift apart. ease-out, not ease-in:
+   the tail of the curve is the part you see, and it has to trail off rather than
+   drop off. */
 .bubble-slot.bubble-collision {
-  animation: bubble-collision-out 0.42s ease-in both !important;
+  opacity: var(--c-opacity, 1);
+  transform: var(--c-transform, none);
+  animation: bubble-collision-out var(--c-dur, 1.1s) ease-out both !important;
 }
 
 @keyframes bubble-collision-out {
-  to { opacity: 0; transform: scale(0.86); }
-}
-
-.bubble-motif {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1;
-  overflow: visible; /* the soft glow reaches the slot's edge */
-}
-/* A few purple bubbles are bright magenta in the reference -- push the violet
-   puff toward hot pink. */
-.bubble--magenta {
-  filter: hue-rotate(34deg) saturate(2) brightness(1.1);
+  from { opacity: var(--c-opacity, 1); scale: 1; }
+  to   { opacity: 0; scale: 0.86; }
 }
 
 /* Each bubble is two elements because it runs two motions at once, and a
@@ -1427,18 +1602,6 @@ body {
   animation-timing-function: ease-in-out;
 }
 
-/* Static mode: a field placed to a fixed composition, not animated. The slot
-   still positions each bubble from --bx/--by/--bs exactly as above; this only
-   holds every bubble fully shown and still, so the layout reads as authored.
-   Removing this class (and restoring the animated fields) is all it takes to
-   bring the motion back. */
-.bubbles--static .bubble-slot,
-.bubbles--static .bubble {
-  animation: none;
-  opacity: 1;
-  transform: none;
-}
-
 /* The purple field works the other way round from the green one.
 
    Green: the slot fades a whole group in and out on its turn, and the image
@@ -1467,19 +1630,6 @@ body {
   animation-delay: var(--tdelay);
 }
 
-/* A STATIC purple field must stay fully shown and still. The rule above starts
-   each purple bubble at opacity 0 to twinkle in, driven by --tdur; a static
-   field never sets --tdur, so the fade never runs and the bubbles are stuck
-   invisible. This override (two classes on the wrap -> higher specificity than
-   the single-class rule above, and it also beats the .bubbles--static block,
-   which loses on source order) restores them: shown, still, no animation. */
-.bubbles--static.bubbles--purple .bubble-slot,
-.bubbles--static.bubbles--purple .bubble {
-  opacity: 1;
-  animation: none;
-  transform: none;
-}
-
 /* --- Drift animation (green + purple) --------------------------------------
    The bubbles no longer sit still: each softly fades in, drifts a hair in its
    own direction, holds a good while, then fades out -- slow, smooth and
@@ -1497,38 +1647,61 @@ body {
   animation-name: bubble-drift;
   animation-duration: var(--ddur, 12s);
   animation-delay: var(--ddelay, 0s);
+  /* linear, not eased: the drift now runs the WHOLE cycle, and per-interval
+     easing would drop its velocity to zero at each opacity stop -- which reads
+     as the bubble pausing mid-travel. */
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+/* The image inside the slot carries the PATH -- a wave or a float, assigned
+   per bubble in bubbles.js / bubbles-purple.js along with its own --pa
+   amplitude, --pdur period and --pdelay phase. The slot underneath keeps the
+   fade + net travel, so the two compose into a visible, wandering motion
+   instead of one flat slide. */
+.bubbles--drift .bubble {
+  opacity: 1;
+  animation-duration: var(--pdur, 9s);
+  animation-delay: var(--pdelay, 0s);
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
 }
 
-.bubbles--drift .bubble {
-  animation: none; /* the art holds still; the slot carries fade + drift */
-  opacity: 1;
-  transform: none;
+.bubbles--drift .bubble--wave { animation-name: bubble-path-wave; }
+.bubbles--drift .bubble--float { animation-name: bubble-path-float; }
+
+/* Wave: a sideways swim -- the bubble leans out, rides up, swings back and
+   dips, tracing a slow flattened orbit. Four turning points on one ease-in-out
+   curve, so it never changes direction sharply. */
+@keyframes bubble-path-wave {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25%      { transform: translate3d(var(--pa), calc(var(--pa) * -0.5), 0); }
+  50%      { transform: translate3d(0, calc(var(--pa) * -0.9), 0); }
+  75%      { transform: translate3d(calc(var(--pa) * -1), calc(var(--pa) * -0.5), 0); }
 }
 
-/* Soft, slow lifecycle: ease in over ~18%, hold visible, ease out over ~18%,
-   with a gentle continuous drift and the faintest scale so it breathes rather
-   than pops. Opacity is 0 at both ends, so the loop seam -- where the tiny
-   transform resets -- is never seen. */
+/* Float: rises, hangs, sinks back -- straight up and down with the faintest
+   sway, so it reads as buoyancy rather than the wave's swimming. */
+@keyframes bubble-path-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50%      { transform: translate3d(calc(var(--pa) * 0.22), calc(var(--pa) * -1.5), 0); }
+}
+
+/* Soft, slow lifecycle: the bubble fades in where it spawned, drifts steadily
+   across the ENTIRE cycle (transform is declared only at the two ends, so it
+   interpolates the whole way) and fades out still moving. Opacity is 0 at both
+   ends, so the seam -- where the transform resets and bubbles.js relocates the
+   slot to a free pool spot, >=12%w away -- is never seen. Next cycle it fades
+   in somewhere else and drifts again. */
 @keyframes bubble-drift {
   0% {
     opacity: 0;
     transform: translate3d(0, 0, 0) scale(0.96);
   }
-  14% {
-    opacity: 1;
-  }
-  70% {
-    opacity: 1;
-  }
-  /* A gentle two-second drift happens immediately before the fade, rather than
-     fading a stationary bubble. The small offset is bounded by the placement
-     pool's breathing room, so neighbours never meet. */
-  84% {
-    opacity: 1;
-    transform: translate3d(var(--dx, 0), var(--dy, 0), 0) scale(1.02);
-  }
+  /* Long ramps: ~5.5s to arrive and ~8.8s to leave on the 22s cycle, with a
+     hold in between. Short ramps read as blinking however slow the drift is. */
+  25% { opacity: 1; }
+  60% { opacity: 1; }
   100% {
     opacity: 0;
     transform: translate3d(var(--dx, 0), var(--dy, 0), 0) scale(1.02);
@@ -1853,6 +2026,47 @@ body {
   }
 }
 
+/* "Read more", bottom-right of the card's body. Same rules as the X above: a
+   child of the fx wrapper, so the PNG's mirror scale never reaches it; sized and
+   placed in px by infobox.js off the card's own width, so it scales with the
+   puff. Everything here is look, not layout. */
+.infobox-more {
+  position: absolute;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 0 0.6em;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  color: #0B5446;
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;   /* the card is inert; this is the exception */
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.18s ease-out, scale 0.18s ease-out;
+}
+
+.infobox-more:hover,
+.infobox-more:focus-visible {
+  background: rgba(255, 255, 255, 0.92);
+  scale: 1.05;
+}
+
+.infobox-more:focus-visible { outline: 2px solid #0B5446; outline-offset: 2px; }
+.infobox-more:active { scale: 0.97; }
+
+.infobox-more--purple { color: #6D4BC7; }
+.infobox-more--purple:focus-visible { outline-color: #6D4BC7; }
+
+@media (prefers-reduced-motion: reduce) {
+  .infobox-more { transition: none; }
+  .infobox-more:hover, .infobox-more:active, .infobox-more:focus-visible { scale: 1; }
+}
+
 /* Reduced-motion fallback: the card simply fades in, fully formed. */
 @keyframes infobox-fade {
   from { opacity: 0; }
@@ -1880,6 +2094,109 @@ body {
   letter-spacing: 0.01em;
   white-space: normal;
   pointer-events: none;
+}
+
+/* --- Close button ----------------------------------------------------------
+   An X in the card's top corner. The card itself is pointer-events:none, so the
+   button has to opt back IN -- it is the one part of the card that takes input.
+
+   Sized and placed inline by infobox.js, because both depend on the card's live
+   pixel size and on which way it opened: the PNG is mirrored to open into free
+   space, and the button must land on the BODY, never on the circle lobe.
+
+   The X is two bars on the pseudo-elements rather than a glyph -- a real "x"
+   character sits off-centre in most faces and changes shape with the font. It
+   sits above the PNG (20) and the wording (30). */
+.infobox-close {
+  position: absolute;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.62);
+  color: #0B5446;
+  cursor: pointer;
+  pointer-events: auto;   /* the card is inert; this is the exception */
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.18s ease-out, scale 0.18s ease-out;
+}
+.infobox-close::before,
+.infobox-close::after {
+  content: "";
+  position: absolute;
+  width: 44%;
+  height: 8%;
+  min-height: 1.25px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.infobox-close::before { rotate: 45deg; }
+.infobox-close::after  { rotate: -45deg; }
+
+.infobox-close:hover,
+.infobox-close:focus-visible {
+  background: rgba(255, 255, 255, 0.92);
+  scale: 1.08;
+}
+.infobox-close:focus-visible { outline: 2px solid #0B5446; outline-offset: 2px; }
+.infobox-close:active { scale: 0.94; }
+
+/* On its way out the card is inert -- the X cannot be pressed twice. */
+.infobox-fx.is-closing,
+.infobox-fx.is-closing .infobox-close { pointer-events: none; }
+
+/* The purple card's ink, so the X reads against its own artwork. */
+.infobox-close--purple { color: #6D4BC7; }
+.infobox-close--purple:focus-visible { outline-color: #6D4BC7; }
+
+@media (prefers-reduced-motion: reduce) {
+  .infobox-close { transition: none; }
+  .infobox-close:hover, .infobox-close:active, .infobox-close:focus-visible { scale: 1; }
+}
+
+/* ---------------------------------------------------------------------------
+   Settled state (infobox.js).
+
+   Pressing a sub-branch eases THAT plant back to its authored rest pose and holds
+   it there, so the card is read against a still dandelion rather than one swaying,
+   breathing and drifting underneath it. Only the pressed plant carries the class;
+   the other keeps going.
+
+   This rule only STOPS the motion; infobox.js glides the plant home first (a CSS
+   transition cannot do that on its own -- it fires off the BASE style, and an
+   animated value was never part of it, so simply dropping the animation is a
+   change no transition can see and the plant snaps).
+
+   THE RESUME CONTRACT. Every idle track above is authored so its 0% and its 100%
+   are the element's own untouched pose -- rotate 0, scale 1, translate 0, the
+   stem's authored `d`. That is not decoration: it means an animation restarted at
+   progress 0 begins in exactly the pose the settle glide left the plant in, so
+   letting go is a hand-over with nothing to cross. infobox.js pins the delay to
+   0s on release to land on that stop. Move a 0%/100% off the authored pose and
+   the jerk comes straight back.
+--------------------------------------------------------------------------- */
+.branch.is-settled,
+.branch.is-settled .branch__stem,
+.branch.is-settled .branch__stem-path,
+.branch.is-settled .branch__head,
+.branch.is-settled .subs,
+.branch.is-settled .sub-glow,
+.branch.is-settled .ring {
+  animation: none !important;
+}
+
+/* The two motions with no home just HOLD where they stand, and carry on from
+   there: the clickable-cue ring spin (it turns continuously, so there is no 0%
+   to come back to) and the puff's own wobble (sub-wave is a pendulum whose
+   neutral point falls mid-swing, so no stop in it is the authored pose). Both
+   are small, local and land on nothing when frozen -- and pausing means they
+   have no seam at either end. Keep them OUT of the JS pose list for the same
+   reason: pinning a delay on a paused animation would shift its phase. */
+.branch.is-settled .sub,
+.branch.is-settled .sub use {
+  animation-play-state: paused !important;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1935,112 +2252,3 @@ body {
   fill: #2bff8f;
 }
 
-/* ---------------------------------------------------------------------------
-   Drill-down: staggered sub-branch reveal.
-
-   Circles carry no labels for now. The staged spawn (tail grow, circle scale-in)
-   is driven from drilldown.js on free properties; only the sub reveal needs CSS.
---------------------------------------------------------------------------- */
-/* Shift the spawned dandelion HORIZONTALLY toward the centre. drilldown.js adds
-   .is-centered to the clicked branch (while it is still faded out, so the move is
-   never seen). ONLY `left` changes -- the box keeps its original vertical anchor
-   (the base `bottom`), its width and its aspect-ratio -- so the vertical position,
-   the tail height, the overall dandelion height and the top/bottom alignment are
-   all unchanged. Only the sideways position moves, so the MAIN CIRCLE lands at the
-   horizontal centre (50% of the screen width) while staying at its original height.
-   The offsets are each branch's own head-centre geometry solved for a 50% x-target,
-   so they hold at any screen size (the app is always 9:20).
-
-   green : head centre sits 35.73% of the screen width from the box's left edge,
-           so box_left = 50% - 35.73% = 14.27%.
-   purple: head centre sits 36.65% from the box's left edge, so box_left =
-           50% - 36.65% = 13.35%. */
-.branch--green.is-centered {
-  left: 14.27%;
-  /* Pivot the spawn grow (and the idle sway) at the point where the stem meets
-     the BOTTOM of the screen -- the same anchor the base branch uses. Scaling
-     about the bottom keeps the tail's foot pinned to the bottom edge, so the
-     tail GROWS UP FROM THE BOTTOM (not out from the middle) and the circle rises
-     into place above it. */
-  transform-origin: 24.6% 89%;
-}
-
-.branch--purple.is-centered {
-  left: 13.35%;
-  transform-origin: 5.8% 100%; /* where the purple stem meets the bottom */
-}
-
-/* Drilled state: the plant moves as ONE rigid unit. Only the whole-branch sway
-   runs here (it rotates the head, tail and sub-branches together about the base).
-   Every PER-PART idle motion is suspended in the centred view -- the head/subs
-   breathing (bloom) + vertical lift, and the stem's rise + snake -- because in
-   this view they pulled the pieces apart from each other:
-     - the head's bloom scaled the ball OUT into the (revealed) sub-branches;
-     - the head's lift and the stem's rise ran on different tracks, so a gap
-       opened between the circle and the tail;
-     - and because the grow suspends only the head's animation, handing it back
-       at the end restarted bloom/lift from their 0% pose -- which snapped the
-       circle down onto the tail and left the subs drifting on their own.
-   With them all off, the circle, tail and sub-branches travel together, there is
-   no post-grow jump, and the ball never grows into the puffs. States 1 and 2 are
-   untouched: this is scoped to .is-centered. */
-.branch--green.is-centered .branch__head,
-.branch--green.is-centered .subs,
-.branch--purple.is-centered .branch__head,
-.branch--purple.is-centered .subs {
-  animation: none;
-  scale: none;     /* no bloom -> the ball holds its size, never balloons out */
-  translate: none; /* no lift  -> no vertical snap onto the tail */
-}
-
-.branch--green.is-centered .branch__stem,
-.branch--purple.is-centered .branch__stem {
-  animation: none; /* no rise */
-  scale: none;
-}
-
-.branch--green.is-centered .branch__stem-path,
-.branch--purple.is-centered .branch__stem-path {
-  animation: none; /* no snake wiggle -> the tail holds its shape under the ball */
-}
-
-/* Sub reveal, driven purely by classes drilldown.js toggles on the slot.
-
-   pre-reveal: the sub sits invisible and shrunk, with NO transition, so it can
-   be armed while the branch is still faded out. reveal: it eases to full size
-   and opacity; the per-slot transition-delay (set inline) staggers the pop.
-   Scale/opacity ride the inner .sub (which is transform-box: fill-box, origin
-   centre), so the pop is about the puff's own centre and never disturbs the
-   slot's placement transform or the ongoing sub-drift. */
-.sub-prereveal .sub {
-  opacity: 0;
-  scale: 0.68;
-  --petal-open: 0; /* rings start gathered; see the @property block above */
-}
-
-.sub-reveal .sub {
-  opacity: 1;
-  scale: 1;
-  --petal-open: 1;
-  /* Slower, softer pop -- a long ease-out settle keeps each sub premium. The
-     curve is a pure decelerate (no ease-in), so the puff is already moving on
-     the first frame and simply slows into place -- that is what removes the
-     little hitch at the start of the old symmetric ease.
-
-     --petal-open runs longer than the pop and lands last on purpose: the puff
-     arrives, and the rings inside it are still opening outward as it settles.
-     The inline per-slot transition-delay drilldown.js sets applies to all three
-     together, so the whole stagger stays in one place. */
-  transition: opacity 0.62s cubic-bezier(0.22, 0.61, 0.36, 1),
-              scale 0.62s cubic-bezier(0.22, 0.61, 0.36, 1),
-              --petal-open 0.85s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
-
-/* Slots with no child at this level stay fully out of the way. */
-.sub-hidden {
-  pointer-events: none;
-}
-
-.sub-hidden .sub {
-  opacity: 0;
-}
